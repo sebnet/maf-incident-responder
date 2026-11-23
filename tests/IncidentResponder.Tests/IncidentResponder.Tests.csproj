@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
 
   <ItemGroup>
@@ -20,6 +21,7 @@
     <ProjectReference Include="..\..\src\Responder\IncidentResponder.Core\IncidentResponder.Core.csproj" />
     <ProjectReference Include="..\..\src\Responder\IncidentResponder.Agents\IncidentResponder.Agents.csproj" />
     <ProjectReference Include="..\..\src\Responder\IncidentResponder.Telemetry\IncidentResponder.Telemetry.csproj" />
+    <ProjectReference Include="..\..\src\Responder\IncidentResponder.McpServer\IncidentResponder.McpServer.csproj" />
     <ProjectReference Include="..\..\src\Lab\IncidentLab.Platform\IncidentLab.Platform.csproj" />
     <ProjectReference Include="..\..\evals\IncidentResponder.Evals\IncidentResponder.Evals.csproj" />
   </ItemGroup>
