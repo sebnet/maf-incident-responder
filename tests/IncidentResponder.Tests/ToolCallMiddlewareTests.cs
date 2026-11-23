@@ -128,6 +128,39 @@ public sealed class ToolCallMiddlewareTests
     }
 
     [Fact]
+    public async Task Counts_the_text_of_a_tool_that_returns_a_text_block_like_an_mcp_tool_does()
+    {
+        // McpClientTool returns a TextContent (the server's text), not a JsonElement. The size must be that text's length.
+        var text = "{\n  \"service\": \"orders-api\",\n  \"min\": 0.5\n}"; // indented, as our MCP server writes it
+        var logger = new RecordingLogger<ToolCallMiddleware>();
+        var chat = new FakeChatClient().Enqueue(ToolTurn("a")).EnqueueText("final answer");
+        var agent = OnCallAssistant.Create(
+            chat,
+            [new TextBlockTool(TelemetryTools.GetErrorLogsName, text)],
+            new ToolCallMiddleware(logger, Options.Create(new BudgetOptions())));
+
+        await agent.RunAsync("what's wrong?", cancellationToken: Ct);
+
+        var line = Assert.Single(logger.Entries, e => e.Level == LogLevel.Information).Message;
+        var match = Regex.Match(line, @"ok in \d+ ms, (\d+) chars");
+        Assert.True(match.Success, line);
+        Assert.Equal(text.Length, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A tool shaped like an MCP client tool: it returns a TextContent.</summary>
+    private sealed class TextBlockTool(string name, string text) : AIFunction
+    {
+        private static readonly JsonElement Schema = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone();
+
+        public override string Name => name;
+
+        public override JsonElement JsonSchema => Schema;
+
+        protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<object?>(new TextContent(text));
+    }
+
+    [Fact]
     public async Task Warns_about_a_large_result_but_still_sends_it_whole()
     {
         var logger = new RecordingLogger<ToolCallMiddleware>();

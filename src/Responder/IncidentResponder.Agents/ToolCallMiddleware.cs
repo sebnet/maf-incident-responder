@@ -23,6 +23,8 @@ namespace IncidentResponder.Agents;
 /// For functions made with AIFunctionFactory, <c>next</c> already returns that JSON as a <see cref="JsonElement"/>
 /// (indented). The size logged is its compact length in characters, with a rough token estimate (chars / 4). Whether
 /// the indentation also travels to the model depends on the provider adapter: not verified (see it in the agent traces).
+/// Tools from an MCP server return a <see cref="TextContent"/> instead: the size is then the length of its text
+/// (the server's own formatting, e.g. indented JSON, so it is larger than the same data in-process).
 /// </summary>
 public sealed partial class ToolCallMiddleware(ILogger<ToolCallMiddleware> logger, IOptions<BudgetOptions> budget)
 {
@@ -73,6 +75,11 @@ public sealed partial class ToolCallMiddleware(ILogger<ToolCallMiddleware> logge
         null => 0,
         string s => s.Length,
         JsonElement json => CompactLength(json),
+        // MCP tools (McpClientTool) return the server's text block, not JSON: count the text the model reads,
+        // not a JSON description of the block (type name, annotations, the text escaped again).
+        TextContent text => text.Text?.Length ?? 0,
+        AIContent content => CompactLength(JsonSerializer.SerializeToElement(content, AIJsonUtilities.DefaultOptions)),
+        IEnumerable<AIContent> contents => contents.Sum(c => ResultChars(c)),
         _ => CompactLength(JsonSerializer.SerializeToElement(result, AIJsonUtilities.DefaultOptions)),
     };
 
