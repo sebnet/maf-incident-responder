@@ -155,6 +155,11 @@ Tasks
       `ChatClientAgent` with a narrow tool set and prompt. Fan-in barrier → aggregator ranks evidence.
       Add timeouts so a stuck investigator doesn't block the barrier.
 - [ ] Remediation: a proposal (`RemediationProposal`) → `RequestPort` → approve / reject / modify.
+      The proposal carries the preconditions it depends on (target, deployed version or fault state, the signal that
+      justified it). Before any mutating step, deterministic code rechecks them; on drift, do not execute and ask
+      again (an approval is not blanket permission, and a checkpoint does not make it one). Cover it with one
+      deterministic test (`FakeChatClient` + stub telemetry: the mutating tool is never called after drift), not an
+      eval fixture; revisit as an eval only if the model misbehaves here. (Suggested by a blog reader.)
 - [ ] Remediation tools (lab only): `ClearFault`, `RestartService` — wrapped with tool-level approval too.
 - [ ] Verify step: re-check the metric after remediation; loop back if not resolved (bounded).
 - [ ] Checkpoints: persistent checkpoint store; kill the process while waiting for approval; resume without
@@ -202,6 +207,19 @@ Tasks
 - [ ] Evals: custom evaluators + Foundry evaluators on the explanation quality; keep the objective metrics too.
 - [ ] Infra as code in `infra/` (Bicep or azd) for the Foundry resources; `azd down` documented.
 - [ ] Optional: deploy one agent as a Foundry hosted agent.
+
+Alternative to consider for the war room UI (decide when Phase 4 starts, not before): build the frontend with the
+experimental Blazor AI components (`Microsoft.AspNetCore.Components.AI`: `UIAgent`, `UIAgent<TState>`, `ChatPage`,
+`BlockRenderer<TBlock>`) on top of `AGUIChatClient`. Post: https://devblogs.microsoft.com/dotnet/build-agentic-ui-blazor
+(Sep 2026), sample: https://github.com/danroth27/AgenticUI. Rough mapping: shared state → `IncidentState`
+(`STATE_SNAPSHOT`/`STATE_DELTA` + `StateMapper`), approve/reject → `FunctionApprovalBlock`, frontend tool → latency
+chart, backend tool rendering → telemetry tool results as cards. Check before committing to it:
+- **Versions:** it needs the .NET 11 SDK and a prerelease package (we pin .NET 10 and never float versions). Check the
+  package TFM and whether .NET 11 is GA by then; decide between moving the repo or giving `WarRoom` its own TFM.
+- **HITL:** the post uses tool-level `ApprovalRequiredAIFunction`; our Phase 3 workflow uses `RequestPort`. Verify in
+  `02-agents/AGUI/Step04` and `05-end-to-end/AGUIClientServer` how a `RequestPort` surfaces over AG-UI.
+- **Learning value:** consider a first pass with the raw AG-UI client (`05-end-to-end/AGUIWebChat`) so we can explain
+  what the Blazor components abstract.
 
 Exit criteria
 - Demo: inject s01 → war room shows the investigation live → approve → resolved → numbers in the eval report.
