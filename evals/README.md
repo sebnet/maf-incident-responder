@@ -38,6 +38,18 @@ dotnet run --project evals/IncidentResponder.Evals -- --Evals:Scenarios s01,s02 
 
 A run takes about settle + warmup + diagnosis (~7–8 min); the runner prints an estimate before starting.
 
+**Tools in-process or over MCP (Phase 2).** By default the tools run inside the runner. To take them from the MCP
+server instead, build `IncidentResponder.McpServer` and set the full path to its `.dll` (use a different `Evals:Phase`
+so the two result files are not mixed up):
+
+```bash
+dotnet run --project evals/IncidentResponder.Evals -- --Evals:Phase phase-2-mcp \
+  --Evals:McpServerPath C:\path\to\src\Responder\IncidentResponder.McpServer\bin\Debug\net10.0\IncidentResponder.McpServer.dll
+```
+
+Each run starts its own server process with that run's not-before (`--NotBefore`), so runs stay isolated. The tools,
+their descriptions and the scoring are the same. Rebuilding the server while an eval runs fails (the DLLs are locked).
+
 Each diagnosis is traced to LGTM as service `incident-responder-evals` (the agent's spans under one parent span per
 run), and its trace id is in the run's JSON line: open it in Grafana to see what the model received and answered.
 The parent span carries only the phase and run number, never the scenario id or the expected answer: the agent's

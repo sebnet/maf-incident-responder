@@ -1,21 +1,31 @@
+using System.Globalization;
 using IncidentResponder.Agents;
 using IncidentResponder.Core;
+using IncidentResponder.Telemetry;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.Client;
 
 namespace IncidentResponder.Evals;
 
 /// <summary>What every run shares. The agent itself is NOT shared: each run builds its own (see DiagnosisRun).</summary>
 /// <param name="SensitiveTelemetry">Put prompts, tool results and answers on the agent's spans (to inspect failed runs).</param>
+/// <param name="McpServerPath">
+/// Full path to IncidentResponder.McpServer.dll. When set, each run gets its tools from its own MCP server process
+/// (started with that run's not-before) instead of in-process.
+/// </param>
+/// <param name="Lgtm">LGTM URLs handed to the MCP server. Only used with <paramref name="McpServerPath"/>.</param>
 public sealed record EvalContext(
     IChatClient ChatClient,
     ITelemetryQuery Telemetry,
     TimeProvider Time,
     IOptions<BudgetOptions> Budget,
     ILoggerFactory LoggerFactory,
-    bool SensitiveTelemetry = false);
+    bool SensitiveTelemetry = false,
+    string? McpServerPath = null,
+    LgtmOptions? Lgtm = null);
 
 /// <summary>One diagnosis with the real model, for one scenario run.</summary>
 public static class DiagnosisRun
@@ -25,19 +35,48 @@ public static class DiagnosisRun
     /// the alert. A fresh agent per run means no state is shared between runs (tools, middleware, session).
     /// Returns the whole response: the runner reads Result, Usage and Messages from it.
     /// </summary>
-    public static Task<AgentResponse<Diagnosis>> RunAsync(
+    public static async Task<AgentResponse<Diagnosis>> RunAsync(
         EvalContext context, Alert alert, DateTimeOffset notBefore, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(alert);
 
-        var agent = OnCallAssistant.Create(
-            context.ChatClient,
-            new TelemetryTools(context.Telemetry, context.Time, notBefore),
-            new ToolCallMiddleware(context.LoggerFactory.CreateLogger<ToolCallMiddleware>(), context.Budget),
-            context.SensitiveTelemetry);
+        var middleware = new ToolCallMiddleware(context.LoggerFactory.CreateLogger<ToolCallMiddleware>(), context.Budget);
 
-        // DiagnoseAsync starts its own fresh session.
-        return OnCallAssistant.DiagnoseAsync(agent, alert, cancellationToken);
+        if (string.IsNullOrWhiteSpace(context.McpServerPath))
+        {
+            var agent = OnCallAssistant.Create(
+                context.ChatClient,
+                new TelemetryTools(context.Telemetry, context.Time, notBefore),
+                middleware,
+                context.SensitiveTelemetry);
+
+            // DiagnoseAsync starts its own fresh session.
+            return await OnCallAssistant.DiagnoseAsync(agent, alert, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Same tools, other place: one MCP server per run (about a second to start), so the not-before is per run too.
+        // `dotnet <dll>` and not `dotnet run`: build output on stdout would corrupt the protocol.
+        var lgtm = context.Lgtm ?? LgtmOptions.LocalDefaults;
+        await using var mcpClient = await McpClient.CreateAsync(
+            new StdioClientTransport(new()
+            {
+                Name = "IncidentResponderTools",
+                Command = "dotnet",
+                Arguments =
+                [
+                    context.McpServerPath,
+                    "--NotBefore", notBefore.ToString("O", CultureInfo.InvariantCulture),
+                    "--Lgtm:Loki", lgtm.Loki.ToString(),
+                    "--Lgtm:Prometheus", lgtm.Prometheus.ToString(),
+                    "--Lgtm:Tempo", lgtm.Tempo.ToString(),
+                ],
+            }),
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        IList<AITool> tools = [.. (await mcpClient.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Cast<AITool>()];
+
+        var mcpAgent = OnCallAssistant.Create(context.ChatClient, tools, middleware, context.SensitiveTelemetry);
+        // The response is complete when this returns (messages and usage are plain data): the server can stop after it.
+        return await OnCallAssistant.DiagnoseAsync(mcpAgent, alert, cancellationToken).ConfigureAwait(false);
     }
 }

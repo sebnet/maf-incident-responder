@@ -87,6 +87,23 @@ var lgtm = new LgtmOptions(
     new Uri(config["Lgtm:Prometheus"] ?? LgtmOptions.LocalDefaults.Prometheus.ToString()),
     new Uri(config["Lgtm:Tempo"] ?? LgtmOptions.LocalDefaults.Tempo.ToString()));
 
+// Optional: take the tools from an MCP server (one process per run) instead of in-process. Checked now, not at the
+// first run, because a wrong path would only show up after the first 5-minute settle.
+var mcpServerPath = evals["McpServerPath"];
+if (!string.IsNullOrWhiteSpace(mcpServerPath))
+{
+    mcpServerPath = Path.GetFullPath(mcpServerPath);
+    if (!File.Exists(mcpServerPath))
+    {
+        Console.Error.WriteLine($"Evals:McpServerPath does not exist: {mcpServerPath}. Build IncidentResponder.McpServer and use the full path to its .dll (or leave it empty for in-process tools).");
+        return 1;
+    }
+}
+else
+{
+    mcpServerPath = null;
+}
+
 // The agent's spans (and one neutral parent span per run) → LGTM, so a run can be inspected in Tempo by its trace id.
 // No HttpClient instrumentation: it would also trace the runner's calls to /_ops/runtime (the fault injection) into
 // the Tempo the agent reads. Disposing the provider at the end flushes what is pending.
@@ -106,7 +123,9 @@ var context = new EvalContext(
     TimeProvider.System,
     Options.Create(config.GetSection("Budget").Get<BudgetOptions>() ?? new BudgetOptions()),
     host.Services.GetRequiredService<ILoggerFactory>(),
-    telemetry.GetValue<bool>("SensitiveData"));
+    telemetry.GetValue<bool>("SensitiveData"),
+    mcpServerPath,
+    lgtm);
 var runner = new EvalRunner(context, new LabControl(http, labServices), settings, Console.Out);
 
 var runsDir = Path.Combine(repoRoot, "evals", "runs");
@@ -118,6 +137,7 @@ Console.WriteLine($"""
     Eval {settings.Phase}: {string.Join(", ", scenarios.Select(s => s.Id))} × {settings.Repetitions}
       model {model} (estimated price {(prices.ContainsKey(model) ? "configured" : "NOT configured: cost will be unknown")})
       commit {settings.Commit}, MAF {settings.MafVersion}
+      tools: {(mcpServerPath is null ? "in-process" : $"MCP server per run ({mcpServerPath})")}
       ~{perRun * scenarios.Count * settings.Repetitions:0} min (settle {settle.TotalMinutes} min + warmup + diagnosis, per run)
       runs → {runsFile}
     Ctrl+C stops after clearing the active fault.
