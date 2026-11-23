@@ -73,6 +73,16 @@ public static class OnCallAssistant
     /// </param>
     public static AIAgent Create(IChatClient chatClient, TelemetryTools tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false)
     {
+        ArgumentNullException.ThrowIfNull(tools);
+        return Create(chatClient, tools.AsAITools(), toolMiddleware, sensitiveTelemetry);
+    }
+
+    /// <summary>
+    /// Same agent with any list of tools. The agent does not care where a tool runs: in-process functions
+    /// (<see cref="TelemetryTools.AsAITools"/>) or tools listed by an MCP client (Phase 2).
+    /// </summary>
+    public static AIAgent Create(IChatClient chatClient, IList<AITool> tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false)
+    {
         ArgumentNullException.ThrowIfNull(chatClient);
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(toolMiddleware);
@@ -82,7 +92,7 @@ public static class OnCallAssistant
                 instructions: Instructions,
                 name: Name,
                 description: "Investigates production symptoms using read-only logs, metrics and traces.",
-                tools: tools.AsAITools())
+                tools: tools)
             .AsBuilder()
             // Agent-level telemetry: an invoke_agent span per run, and MAF also turns on its chat telemetry below the
             // function-calling loop, so each model round trip gets its own chat span and each tool an execute_tool span.
