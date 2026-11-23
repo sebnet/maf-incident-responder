@@ -7,6 +7,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using ModelContextProtocol.Client;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -45,6 +46,40 @@ builder.Services.AddOpenTelemetry()
         .AddOtlpExporter(o => { o.Protocol = OtlpExportProtocol.HttpProtobuf; o.Endpoint = new Uri(otlp, "v1/metrics"); }));
 // Not UseOtlpExporter(): it also turns on log export. A programmatic Endpoint is used as-is, hence the /v1/... paths.
 
+// Tools: in-process by default. With Mcp:ServerPath set, the CLI starts that MCP server as a child process (stdio)
+// and the agent gets its tools from it. Same tools, same descriptions: only where they run changes.
+// The server is started with `dotnet <path to IncidentResponder.McpServer.dll>` (not `dotnet run`: build output
+// on stdout would corrupt the protocol) and receives the LGTM URLs as command-line arguments.
+McpClient? mcpClient = null;
+IList<AITool>? mcpTools = null;
+var mcpServerPath = builder.Configuration["Mcp:ServerPath"];
+if (!string.IsNullOrWhiteSpace(mcpServerPath))
+{
+    // A relative path is resolved from the current directory, which differs between `dotnet run` and the IDE.
+    mcpServerPath = Path.GetFullPath(mcpServerPath);
+    if (!File.Exists(mcpServerPath))
+    {
+        Console.Error.WriteLine($"Mcp:ServerPath does not exist: {mcpServerPath}. Build IncidentResponder.McpServer and use the full path to its .dll (or leave the setting empty to use the tools in-process).");
+        return 1;
+    }
+
+    mcpClient = await McpClient.CreateAsync(new StdioClientTransport(new()
+    {
+        Name = "IncidentResponderTools",
+        Command = "dotnet",
+        Arguments =
+        [
+            mcpServerPath,
+            "--Lgtm:Loki", lgtm.Loki.ToString(),
+            "--Lgtm:Prometheus", lgtm.Prometheus.ToString(),
+            "--Lgtm:Tempo", lgtm.Tempo.ToString(),
+        ],
+    }));
+    mcpTools = [.. (await mcpClient.ListToolsAsync()).Cast<AITool>()];
+}
+
+await using var mcpLease = mcpClient; // disposes the client (and stops the server process) on exit; null is fine
+
 builder.Services.Configure<BudgetOptions>(builder.Configuration.GetSection("Budget"));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(lgtm);
@@ -54,7 +89,7 @@ builder.Services.AddSingleton<ToolCallMiddleware>();
 builder.Services.AddSingleton<IChatClient>(_ => ChatClientFactory.CreateFoundry(new Uri(endpoint), model));
 builder.Services.AddSingleton(sp => OnCallAssistant.Create(
     sp.GetRequiredService<IChatClient>(),
-    sp.GetRequiredService<TelemetryTools>(),
+    mcpTools ?? sp.GetRequiredService<TelemetryTools>().AsAITools(),
     sp.GetRequiredService<ToolCallMiddleware>(),
     sensitiveTelemetry));
 
@@ -68,6 +103,9 @@ var time = host.Services.GetRequiredService<TimeProvider>();
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
 
 Console.WriteLine($"{OnCallAssistant.Name} ({model}). Ask e.g. \"what's wrong with orders-api?\". Empty line to exit.");
+Console.WriteLine(mcpTools is null
+    ? "Tools: in-process."
+    : $"Tools: {mcpTools.Count} from the MCP server ({string.Join(", ", mcpTools.Select(t => t.Name))}).");
 Console.WriteLine("Commands: /new (new chat session), /diagnose <service> (structured diagnosis, always a fresh session).");
 while (true)
 {
