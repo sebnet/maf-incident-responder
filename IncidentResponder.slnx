@@ -22,6 +22,7 @@
   <Folder Name="/src/Responder/">
     <Project Path="src/Responder/IncidentResponder.Core/IncidentResponder.Core.csproj" />
     <Project Path="src/Responder/IncidentResponder.Telemetry/IncidentResponder.Telemetry.csproj" />
+    <Project Path="src/Responder/IncidentResponder.McpServer/IncidentResponder.McpServer.csproj" />
     <Project Path="src/Responder/IncidentResponder.Agents/IncidentResponder.Agents.csproj" />
     <Project Path="src/Responder/IncidentResponder.Cli/IncidentResponder.Cli.csproj" />
   </Folder>

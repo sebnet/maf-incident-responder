@@ -25,7 +25,6 @@
     <PackageVersion Include="Microsoft.Agents.AI" Version="$(MafVersion)" />
     <!-- Uncomment as each phase needs them (see docs/PLAN.md). Some are preview/alpha: check the exact version string on nuget. -->
     <!-- Phase 3: <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="$(MafVersion)" /> -->
-    <!-- Phase 2: <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />  (MAF clone pins 2.2.0; nuget has 2.4.0) -->
     <!-- Phase 4: <PackageVersion Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" Version="(preview)" /> -->
     <!-- Phase 4: <PackageVersion Include="Microsoft.Agents.AI.Foundry" Version="(preview)" /> -->
     <!-- Phase 5: <PackageVersion Include="Microsoft.Agents.AI.Harness" Version="$(MafVersion)" /> -->
@@ -44,6 +43,8 @@
     <!-- Azure.AI.Projects 3.0.0-beta.5 depends on an unpublished alpha of this package; the MAF repo pins it explicitly. -->
     <PackageVersion Include="Azure.AI.Extensions.OpenAI" Version="3.0.0-beta.5" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+    <!-- Same version the MAF clone pins (nuget has 2.4.0). -->
+    <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
   </ItemGroup>
 
   <ItemGroup Label="Hosting">
