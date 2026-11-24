@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
@@ -39,7 +40,22 @@ public static class Extensions
         {
             // NOTE: the standard resilience handler retries transient failures. That partially masks injected
             // faults, exactly like in production. Keep it: it makes the incidents more realistic.
-            http.AddStandardResilienceHandler();
+            http.AddStandardResilienceHandler(options =>
+            {
+                // The wait between attempts is not an HTTP call, so no span covers it. Record it as an event on the
+                // caller's current span (e.g. POST /orders) so a slow request with fast child spans explains itself.
+                options.Retry.OnRetry = args =>
+                {
+                    Activity.Current?.AddEvent(new ActivityEvent("http.client.retry", tags: new ActivityTagsCollection
+                    {
+                        ["retry.attempt"] = args.AttemptNumber + 1,
+                        ["retry.delay_ms"] = (long)args.RetryDelay.TotalMilliseconds,
+                        ["retry.outcome"] = args.Outcome.Exception?.GetType().Name
+                            ?? ((int?)args.Outcome.Result?.StatusCode)?.ToString(),
+                    }));
+                    return default;
+                };
+            });
             http.AddServiceDiscovery();
         });
 
@@ -58,7 +74,9 @@ public static class Extensions
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
-                .AddRuntimeInstrumentation())
+                .AddRuntimeInstrumentation()
+                // Polly's resilience.polly.strategy.events: retries, circuit openings, timeouts, by strategy.
+                .AddMeter("Polly"))
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
                 .AddAspNetCoreInstrumentation(options =>
