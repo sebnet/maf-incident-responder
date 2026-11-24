@@ -5,6 +5,22 @@
     "Microsoft Docs": {
       "type": "remote",
       "url": "https://learn.microsoft.com/api/mcp"
+    },
+    "incident-responder": {
+      "type": "local",
+      "command": [
+        "dotnet",
+        "run",
+        "--project",
+        "src/Responder/IncidentResponder.McpServer",
+        "--no-launch-profile",
+        "--"
+      ],
+      "environment": {
+        "Lgtm__Loki": "http://localhost:3100",
+        "Lgtm__Prometheus": "http://localhost:9090",
+        "Lgtm__Tempo": "http://localhost:3200"
+      }
     }
   }
 }
