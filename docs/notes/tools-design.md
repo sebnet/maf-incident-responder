@@ -84,6 +84,16 @@ The rules this repo follows (AGENTS.md §6.4):
   the model depends on the provider adapter (not verified).
 - **The model chooses the window.** The same scenario got 10, 15 and 30 minutes across runs. Defaults and clamping
   matter more than the description's advice.
+- **A trace summary hides time nobody spent working.** Seen through the MCP server (2026-11-24, catalog-api returning
+  500s on some `/items/{n}`): `POST /orders` took 2.28 s, but its slowest child spans added up to ~15 ms. The other
+  ~2.26 s was the retry backoff of `AddStandardResilienceHandler()` (`ServiceDefaults/Extensions.cs`): attempt 1 got a
+  500, the handler waited, attempt 2 succeeded. Waiting has no span, so `get_trace` shows a slow request with no slow
+  span, and the model has to infer the retry. Meanwhile orders-api had no error logs and an error rate of 0, because the
+  retry hid the failure; users still saw slow orders. Idea (not implemented): in `TempoTraces`, report per span the
+  *unaccounted time* (its duration minus the time covered by its children) and surface the largest ones, e.g.
+  `POST /orders: 2.26 s unaccounted`. That is deterministic arithmetic, so it belongs in the tool, not in the model
+  (see "Don't make the model compute"). The retry explanation itself is still an inference; the code only confirms the
+  handler is configured, not the exact delay.
 - **Exception fields depend on the language.** The grouping by message template (`_OriginalFormat_`) and the
   exception fields are .NET specifics; another stack needs its own summarization.
 
