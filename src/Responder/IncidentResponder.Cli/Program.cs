@@ -84,27 +84,48 @@ await using var mcpLease = mcpClient; // disposes the client (and stops the serv
 // Runbooks (Phase 2 RAG): off unless Runbooks:Path is set. The runbooks are embedded once, now, with the embedding
 // model of Foundry:EmbeddingModel (same resource as the chat model); every run then gets the closest sections added
 // to its input. Checked here so a wrong setting fails before the first question, not silently as "no RAG".
+//
+// Incident memory (Phase 2): off unless Memory:Path is set (a JSON file; created on the first /confirm). Same embedding
+// model as the runbooks. The agent gets a search tool for it; nothing is saved unless a person types /confirm.
 RunbookSearch? runbooks = null;
+IncidentMemory? memory = null;
 IEmbeddingGenerator<string, Embedding<float>>? embeddings = null; // also embeds every query later: lives as long as the CLI
 var runbooksPath = builder.Configuration["Runbooks:Path"];
-if (!string.IsNullOrWhiteSpace(runbooksPath))
+var memoryPath = builder.Configuration["Memory:Path"];
+if (!string.IsNullOrWhiteSpace(runbooksPath) || !string.IsNullOrWhiteSpace(memoryPath))
 {
-    runbooksPath = Path.GetFullPath(runbooksPath);
     var embeddingModel = builder.Configuration["Foundry:EmbeddingModel"];
-    if (!Directory.Exists(runbooksPath) || string.IsNullOrWhiteSpace(embeddingModel))
+    if (string.IsNullOrWhiteSpace(embeddingModel))
     {
-        Console.Error.WriteLine(string.IsNullOrWhiteSpace(embeddingModel)
-            ? "Runbooks:Path is set but Foundry:EmbeddingModel is not (the deployment name, e.g. text-embedding-3-small)."
-            : $"Runbooks:Path does not exist: {runbooksPath}.");
+        Console.Error.WriteLine("Runbooks:Path or Memory:Path is set but Foundry:EmbeddingModel is not (the deployment name, e.g. text-embedding-3-small).");
         return 1;
     }
 
     embeddings = ChatClientFactory.CreateFoundryEmbeddings(new Uri(endpoint), embeddingModel);
-    runbooks = await RunbookSearch.LoadAsync(embeddings, runbooksPath);
 }
 
-using var embeddingsLease = embeddings; // null is fine; taken after the block so it holds the real generator
+if (!string.IsNullOrWhiteSpace(runbooksPath))
+{
+    runbooksPath = Path.GetFullPath(runbooksPath);
+    if (!Directory.Exists(runbooksPath))
+    {
+        Console.Error.WriteLine($"Runbooks:Path does not exist: {runbooksPath}.");
+        return 1;
+    }
+
+    runbooks = await RunbookSearch.LoadAsync(embeddings!, runbooksPath);
+}
+
+if (!string.IsNullOrWhiteSpace(memoryPath))
+{
+    // Unlike the runbooks folder, the file may not exist yet: the first /confirm creates it.
+    memoryPath = Path.GetFullPath(memoryPath);
+    memory = await IncidentMemory.LoadAsync(embeddings!, memoryPath);
+}
+
+using var embeddingsLease = embeddings; // null is fine; taken after the blocks so it holds the real generator
 using var runbooksLease = runbooks;
+using var memoryLease = memory;
 
 builder.Services.Configure<BudgetOptions>(builder.Configuration.GetSection("Budget"));
 builder.Services.AddSingleton(TimeProvider.System);
@@ -118,7 +139,8 @@ builder.Services.AddSingleton(sp => OnCallAssistant.Create(
     mcpTools ?? sp.GetRequiredService<TelemetryTools>().AsAITools(),
     sp.GetRequiredService<ToolCallMiddleware>(),
     sensitiveTelemetry,
-    runbooks?.CreateContextProvider(loggerFactory: sp.GetRequiredService<ILoggerFactory>())));
+    runbooks?.CreateContextProvider(loggerFactory: sp.GetRequiredService<ILoggerFactory>()),
+    memory?.CreateContextProvider(loggerFactory: sp.GetRequiredService<ILoggerFactory>())));
 
 using var host = builder.Build();
 await host.StartAsync(); // starts the OpenTelemetry providers (hosted service); StopAsync at the end flushes them
@@ -136,7 +158,17 @@ Console.WriteLine(mcpTools is null
 Console.WriteLine(runbooks is null
     ? "Runbooks: off."
     : $"Runbooks: {runbooks.SectionCount} sections from {runbooksPath}.");
+Console.WriteLine(memory is null
+    ? "Memory: off."
+    : $"Memory: {memory.Records.Count} confirmed incidents in {memoryPath}.");
 Console.WriteLine("Commands: /new (new chat session), /diagnose <service> (structured diagnosis, always a fresh session).");
+if (memory is not null)
+{
+    Console.WriteLine("          /confirm [what fixed it] (save the last diagnosis to memory), /reject (discard it), /memory (list).");
+}
+
+// The last /diagnose, waiting for a person to confirm or reject it. Only a confirmed diagnosis is ever saved.
+AgentResponse<Diagnosis>? lastDiagnosis = null;
 while (true)
 {
     Console.Write("\n> ");
@@ -167,6 +199,56 @@ while (true)
         var response = await OnCallAssistant.DiagnoseAsync(agent, alert);
         Console.WriteLine(JsonSerializer.Serialize(response.Result, json));
         Console.WriteLine($"(tokens: {response.Usage?.InputTokenCount} in, {response.Usage?.OutputTokenCount} out)");
+        lastDiagnosis = response;
+        if (memory is not null)
+        {
+            Console.WriteLine("(Was it right? /confirm [what fixed it] saves it to memory, /reject discards it.)");
+        }
+
+        continue;
+    }
+
+    if (input.StartsWith("/confirm", StringComparison.OrdinalIgnoreCase))
+    {
+        if (memory is null)
+        {
+            Console.WriteLine("Memory is off: set Memory:Path (and Foundry:EmbeddingModel) to save confirmed incidents.");
+        }
+        else if (lastDiagnosis is null)
+        {
+            Console.WriteLine("Nothing to confirm: run /diagnose <service> first.");
+        }
+        else
+        {
+            var record = IncidentRecords.From(lastDiagnosis.Result, lastDiagnosis.Messages, input["/confirm".Length..], time);
+            await memory.AddAsync(record);
+            lastDiagnosis = null;
+            Console.WriteLine($"Saved {record.Id} ({memory.Records.Count} in memory)." +
+                (record.Fix is null ? " No fix recorded: say what fixed it next time with /confirm <what fixed it>." : string.Empty));
+        }
+
+        continue;
+    }
+
+    if (input.Trim().Equals("/reject", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.WriteLine(lastDiagnosis is null ? "Nothing to reject." : "Discarded: not saved.");
+        lastDiagnosis = null;
+        continue;
+    }
+
+    if (input.Trim().Equals("/memory", StringComparison.OrdinalIgnoreCase))
+    {
+        if (memory is null || memory.Records.Count == 0)
+        {
+            Console.WriteLine(memory is null ? "Memory is off." : "Memory is empty.");
+        }
+
+        foreach (var incident in memory?.Records ?? [])
+        {
+            Console.WriteLine($"{incident.Id}  {incident.ConfirmedAt:yyyy-MM-dd}  {incident.Service}  {incident.Category}  fix: {incident.Fix ?? "not recorded"}");
+        }
+
         continue;
     }
 
