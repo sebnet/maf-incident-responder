@@ -61,6 +61,14 @@ public sealed class EvidenceCheckTests
     }
 
     [Fact]
+    public void A_runbook_citation_with_the_md_extension_is_the_same_runbook()
+    {
+        // Seen in the Phase 2 eval: the model cited "runbook:orders-api-postgres-pool-exhausted.md", a real runbook.
+        Assert.Empty(EvidenceCheck.Unsupported(Citing("runbook:orders-api-5xx-from-catalog-api.md"), Calls, Runbooks));
+        Assert.Equal(["runbook:made-up.md"], EvidenceCheck.Unsupported(Citing("runbook:made-up.md"), Calls, Runbooks));
+    }
+
+    [Fact]
     public void A_metric_source_needs_a_metric_call_not_just_any_call_for_that_service()
     {
         var onlyLogs = new[] { Call(TelemetryTools.GetErrorLogsName, ("service", "orders-api")) };

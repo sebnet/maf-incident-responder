@@ -87,7 +87,10 @@ public static class EvidenceCheck
             "trace" => calls.Any(c => c.Name == TelemetryTools.GetTraceName && c.Arguments.TryGetValue("traceId", out var id)
                 && (string.Equals(id, target, StringComparison.OrdinalIgnoreCase)
                     || (target.Length >= MinTraceIdPrefix && id.StartsWith(target, StringComparison.OrdinalIgnoreCase)))),
-            "runbook" => runbookNames.Contains(target, StringComparer.OrdinalIgnoreCase),
+            // A model often writes the file name ("...-exhausted.md") although the retrieved context says "SourceDocName: ...-exhausted":
+            // the same runbook, so the extension is not held against it.
+            "runbook" => runbookNames.Contains(
+                target.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? target[..^3] : target, StringComparer.OrdinalIgnoreCase),
             _ => false,
         };
     }
