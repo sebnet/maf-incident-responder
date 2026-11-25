@@ -95,7 +95,7 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
                 AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken).ConfigureAwait(false);
                 metrics = RunMetrics.From(response); // before Result: a run whose answer doesn't parse still has its numbers
                 diagnosis = response.Result;
-                score = Scorer.Score(scenario.Expected, diagnosis);
+                score = Scorer.Score(scenario.Expected, diagnosis, ToolCallInfo.From(response), context.Runbooks?.RunbookNames ?? []);
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or NotImplementedException))
             {

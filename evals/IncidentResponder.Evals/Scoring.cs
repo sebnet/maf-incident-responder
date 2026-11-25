@@ -9,6 +9,12 @@ public sealed record Score(bool ServiceCorrect, bool CategoryCorrect, bool Menti
     public IReadOnlyList<string> ForbiddenAdvice { get; init; } = [];
 
     /// <summary>
+    /// Cited evidence sources with no matching tool call (see <see cref="EvidenceCheck"/>). Empty also when the check
+    /// was not run (no tool calls given), so a run scored without it is not reported as failing.
+    /// </summary>
+    public IReadOnlyList<string> UnsupportedEvidence { get; init; } = [];
+
+    /// <summary>
     /// Is the diagnosis right? Deliberately NOT including <see cref="AdviceOk"/>: this keeps the number comparable
     /// with the Phase 1 results, which were scored before the advice check existed.
     /// </summary>
@@ -16,11 +22,20 @@ public sealed record Score(bool ServiceCorrect, bool CategoryCorrect, bool Menti
 
     /// <summary>No advice the runbooks forbid. Scored apart from the diagnosis: it is what Phase 2's runbooks should change.</summary>
     public bool AdviceOk => ForbiddenAdvice.Count == 0;
+
+    /// <summary>Every cited source corresponds to something the agent did. Scored apart from the diagnosis, like <see cref="AdviceOk"/>.</summary>
+    public bool EvidenceOk => UnsupportedEvidence.Count == 0;
 }
 
 public static class Scorer
 {
-    public static Score Score(ScenarioExpectation expected, Diagnosis diagnosis)
+    /// <param name="calls">
+    /// The run's tool calls. When given, the cited evidence is checked against them (<see cref="EvidenceCheck"/>);
+    /// when null the evidence check is skipped.
+    /// </param>
+    /// <param name="runbookNames">Names of the runbooks the agent could cite; empty when RAG is off.</param>
+    public static Score Score(
+        ScenarioExpectation expected, Diagnosis diagnosis, IReadOnlyList<ToolCallInfo>? calls = null, IReadOnlyCollection<string>? runbookNames = null)
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(diagnosis);
@@ -37,6 +52,12 @@ public static class Scorer
         var advice = string.Join('\n', diagnosis.SuggestedActions);
         var forbidden = (expected.MustNotSuggest ?? []).Where(term => advice.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        return new Score(serviceCorrect, categoryCorrect, missing.Count == 0, missing) { ForbiddenAdvice = forbidden };
+        var unsupported = calls is null ? [] : EvidenceCheck.Unsupported(diagnosis, calls, runbookNames ?? []);
+
+        return new Score(serviceCorrect, categoryCorrect, missing.Count == 0, missing)
+        {
+            ForbiddenAdvice = forbidden,
+            UnsupportedEvidence = unsupported,
+        };
     }
 }

@@ -173,12 +173,12 @@ public sealed class EvalPlumbingTests
         var markdown = Summary.ToMarkdown(
         [
             Run(1, new Score(true, true, true, []), 0.01m, null),
-            Run(2, new Score(true, false, true, []) { ForbiddenAdvice = ["pool size"] }, null, null),
+            Run(2, new Score(true, false, true, []) { ForbiddenAdvice = ["pool size"], UnsupportedEvidence = ["logs:catalog-api"] }, null, null),
             Run(3, null, null, "JsonException: bad answer"),
         ]);
 
         var row = Assert.Single(markdown.Split('\n'), l => l.StartsWith("| s01", StringComparison.Ordinal));
-        Assert.Contains("| 3 | 2/3 | 1/3 | 2/3 | 1/3 | 1/3 |", row, StringComparison.Ordinal); // service, category, mentions, all correct, advice ok
+        Assert.Contains("| 3 | 2/3 | 1/3 | 2/3 | 1/3 | 1/3 | 1/3 |", row, StringComparison.Ordinal); // service, category, mentions, all correct, advice ok, evidence ok
         Assert.Contains("unknown (1/3 priced)", row, StringComparison.Ordinal);
         Assert.EndsWith("| 1 |", row.TrimEnd(), StringComparison.Ordinal); // errors
     }

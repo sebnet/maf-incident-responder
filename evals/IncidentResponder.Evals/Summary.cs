@@ -10,8 +10,8 @@ public static class Summary
     {
         ArgumentNullException.ThrowIfNull(records);
         var sb = new StringBuilder();
-        sb.AppendLine("| Scenario | Runs | Service | Category | Mentions | All correct | Advice ok | Round trips (avg) | Tool calls (avg) | Tokens in / out (avg) | Est. cost (total) | Latency (avg) | Budget hits | Errors |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| Scenario | Runs | Service | Category | Mentions | All correct | Advice ok | Evidence ok | Round trips (avg) | Tool calls (avg) | Tokens in / out (avg) | Est. cost (total) | Latency (avg) | Budget hits | Errors |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 
         foreach (var group in records.GroupBy(r => r.ScenarioId))
         {
@@ -25,6 +25,7 @@ public static class Summary
               .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.MentionsOk)}/{n} ")
               .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.AllCorrect)}/{n} ")
               .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.AdviceOk)}/{n} ")
+              .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.EvidenceOk)}/{n} ")
               .Append(CultureInfo.InvariantCulture, $"| {Average(metrics.Select(m => (double?)m.RoundTrips))} ")
               .Append(CultureInfo.InvariantCulture, $"| {Average(metrics.Select(m => (double?)m.ToolCalls))} ")
               .Append(CultureInfo.InvariantCulture, $"| {Average(metrics.Select(m => (double?)m.InputTokens), "0")} / {Average(metrics.Select(m => (double?)m.OutputTokens), "0")} ")

@@ -22,14 +22,18 @@ public sealed partial class RunbookSearch : IDisposable
 
     private readonly VectorStoreCollection<string, RunbookChunk> _collection;
 
-    private RunbookSearch(VectorStoreCollection<string, RunbookChunk> collection, int sectionCount)
+    private RunbookSearch(VectorStoreCollection<string, RunbookChunk> collection, IReadOnlyList<RunbookChunk> chunks)
     {
         _collection = collection;
-        SectionCount = sectionCount;
+        SectionCount = chunks.Count;
+        RunbookNames = [.. chunks.Select(c => c.RunbookName).Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>How many runbook sections are indexed.</summary>
     public int SectionCount { get; }
+
+    /// <summary>Names of the indexed runbooks (file names without extension): what the model can cite as <c>runbook:&lt;name&gt;</c>.</summary>
+    public IReadOnlyCollection<string> RunbookNames { get; }
 
     /// <summary>
     /// Reads every <c>*.md</c> in <paramref name="directory"/> except README.md, splits them (see
@@ -69,7 +73,7 @@ public sealed partial class RunbookSearch : IDisposable
         var collection = store.GetCollection<string, RunbookChunk>(CollectionName);
         await collection.EnsureCollectionExistsAsync(cancellationToken);
         await collection.UpsertAsync(chunks, cancellationToken);
-        return new RunbookSearch(collection, chunks.Count);
+        return new RunbookSearch(collection, chunks);
     }
 
     /// <summary>
