@@ -11,7 +11,7 @@ answer. That is what makes this project's evaluation objective.
 | `inject.target` / `inject.fault` | Body sent to `POST /_ops/runtime` on the target service |
 | `warmupSeconds` | How long to let traffic flow with the fault before asking the agent |
 | `alert` | What the agent is told (it is NOT told the target) |
-| `expected` | Ground truth: `rootCauseService`, `category`, `mustMention` |
+| `expected` | Ground truth: `rootCauseService`, `category`, `mustMention`, and optionally `mustNotSuggest` (advice the team's runbook explicitly forbids, e.g. `"pool size"`) |
 
 **Rule: ground truth is written by a human, from the injected fault. Never by a model.**
 
@@ -69,6 +69,7 @@ Azure pricing page. Without them, cost is reported as unknown, never as 0:
 | `service_correct` | `Diagnosis.RootCauseService == expected.rootCauseService` |
 | `category_correct` | `Diagnosis.Category == expected.category` |
 | `mentions_ok` | every `mustMention` term appears in RootCause or Evidence (case-insensitive) |
+| `advice_ok` | none of `expected.mustNotSuggest` appears in `suggestedActions` (case-insensitive). Kept out of `all_correct` so that number stays comparable with Phase 1. A plain text match: it also flags "do not raise the pool size", so read the actions of a flagged run before blaming the model. |
 | `round_trips`, `tool_calls`, `tools_used` | from the run's messages (`AgentResponse.Messages`) |
 | `budget_hits`, `failed_tool_calls` | tool results that are the budget message, or carry an exception |
 | `tokens_in/out`, `cost_usd` | `AgentResponse.Usage` (all round trips) × the configured price; cached input priced apart |

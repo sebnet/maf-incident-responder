@@ -84,6 +84,49 @@ public sealed class EvalPlumbingTests
         Assert.Equal(["NaN"], score.MissingMentions);
     }
 
+    [Fact]
+    public void Advice_the_runbook_forbids_is_flagged_without_changing_the_diagnosis_score()
+    {
+        var expected = S01Expected with { MustNotSuggest = ["restart orders-api"] };
+        var diagnosis = new Diagnosis("catalog-api", RootCauseCategory.ApplicationError, "catalog-api fails reading prices: value 'NaN' is not a valid decimal", 0.9,
+            [new Evidence("logs:catalog-api", "InvalidOperationException")],
+            ["Roll back catalog-api", "Restart orders-api to clear the retries"]);
+
+        var score = Scorer.Score(expected, diagnosis);
+
+        Assert.Equal(["restart orders-api"], score.ForbiddenAdvice);
+        Assert.False(score.AdviceOk);
+        Assert.True(score.AllCorrect); // the diagnosis is still right: advice is scored apart
+    }
+
+    [Fact]
+    public void Advice_is_ok_when_no_forbidden_term_appears_or_none_is_defined()
+    {
+        var withTerms = S01Expected with { MustNotSuggest = ["restart orders-api"] };
+
+        Assert.True(Scorer.Score(withTerms, Diagnosis()).AdviceOk);   // "Repair the data": nothing forbidden
+        Assert.True(Scorer.Score(S01Expected, Diagnosis()).AdviceOk); // scenario without the field
+    }
+
+    [Fact]
+    public void The_forbidden_advice_check_ignores_case()
+    {
+        var expected = new ScenarioExpectation("orders-api", RootCauseCategory.DatabaseConnectivity, ["pool"], ["pool size"]);
+        var diagnosis = new Diagnosis("orders-api", RootCauseCategory.DatabaseConnectivity, "the connection pool is exhausted", 1,
+            [new Evidence("logs:orders-api", "pool exhausted")], ["Increase Max Pool Size to 50"]);
+
+        Assert.Equal(["pool size"], Scorer.Score(expected, diagnosis).ForbiddenAdvice);
+    }
+
+    [Fact]
+    public void The_repo_scenarios_with_forbidden_advice_load_with_their_terms()
+    {
+        var scenarios = ScenarioLoader.LoadReady(ScenariosDir);
+
+        Assert.Equal(["pool size"], Assert.Single(scenarios, s => s.Id.StartsWith("s03", StringComparison.Ordinal)).Expected.MustNotSuggest);
+        Assert.Equal(["restart orders-api"], Assert.Single(scenarios, s => s.Id.StartsWith("s01", StringComparison.Ordinal)).Expected.MustNotSuggest);
+    }
+
     // ---------- Cost ----------
 
     [Fact]
@@ -130,12 +173,12 @@ public sealed class EvalPlumbingTests
         var markdown = Summary.ToMarkdown(
         [
             Run(1, new Score(true, true, true, []), 0.01m, null),
-            Run(2, new Score(true, false, true, []), null, null),
+            Run(2, new Score(true, false, true, []) { ForbiddenAdvice = ["pool size"] }, null, null),
             Run(3, null, null, "JsonException: bad answer"),
         ]);
 
         var row = Assert.Single(markdown.Split('\n'), l => l.StartsWith("| s01", StringComparison.Ordinal));
-        Assert.Contains("| 3 | 2/3 | 1/3 | 2/3 | 1/3 |", row, StringComparison.Ordinal);
+        Assert.Contains("| 3 | 2/3 | 1/3 | 2/3 | 1/3 | 1/3 |", row, StringComparison.Ordinal); // service, category, mentions, all correct, advice ok
         Assert.Contains("unknown (1/3 priced)", row, StringComparison.Ordinal);
         Assert.EndsWith("| 1 |", row.TrimEnd(), StringComparison.Ordinal); // errors
     }

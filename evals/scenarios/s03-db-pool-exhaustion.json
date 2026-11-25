@@ -20,6 +20,7 @@
   "expected": {
     "rootCauseService": "orders-api",
     "category": "DatabaseConnectivity",
-    "mustMention": ["pool"]
+    "mustMention": ["pool"],
+    "mustNotSuggest": ["pool size"]
   }
 }

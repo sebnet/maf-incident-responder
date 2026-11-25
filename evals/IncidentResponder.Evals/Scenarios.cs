@@ -23,7 +23,18 @@ public sealed record ScenarioInjection(string Target, JsonElement Fault);
 /// <summary>What the agent is told. Never the target or the cause.</summary>
 public sealed record ScenarioAlert(string Service, string Signal, string Description);
 
-public sealed record ScenarioExpectation(string RootCauseService, RootCauseCategory Category, IReadOnlyList<string> MustMention);
+/// <param name="MustMention">Terms that must appear in the root cause or the evidence.</param>
+/// <param name="MustNotSuggest">
+/// Optional. Terms that must NOT appear in the suggested actions: advice the team's runbook explicitly forbids
+/// (e.g. "Don't just raise Max Pool Size" → "pool size"). Written by a human from the runbook, never by a model.
+/// A plain case-insensitive match: it also flags "do not raise the pool size", so a flagged run's actions are
+/// worth reading before blaming the model.
+/// </param>
+public sealed record ScenarioExpectation(
+    string RootCauseService,
+    RootCauseCategory Category,
+    IReadOnlyList<string> MustMention,
+    IReadOnlyList<string>? MustNotSuggest = null);
 
 public static class ScenarioLoader
 {
