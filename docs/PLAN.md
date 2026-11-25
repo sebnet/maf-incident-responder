@@ -119,9 +119,12 @@ Tasks
       s01 and never the Mitigation sections: see `evals/results/phase-2.md`.)*
 - [ ] Incident memory: when a diagnosis is confirmed, store a short summary; on new incidents, surface similar
       past ones as additional context.
+      *(Built: `IncidentMemory` + `/confirm`, `/reject`, `/memory` in the CLI, the model searches it with a tool; see
+      `docs/notes/incident-memory.md`. Not evaluated: it needs a fixed set of past incidents in the eval runner, with a
+      helpful and a misleading entry. The eval runner has no memory on purpose.)*
 - [ ] Evals: compare with Phase 1 (does the runbook help? does memory help or bias?).
-      *(RAG part done, partial: `evals/results/phase-2.md`. Memory not started. Next experiments there: on-demand
-      search, whole-runbook retrieval; then re-run with `retrieval_hit`.)*
+      *(RAG part done, partial: `evals/results/phase-2.md`. Memory built but not evaluated. Next experiments: the oracle
+      run, on-demand search for the runbooks, whole-runbook retrieval; then re-run with `retrieval_hit`.)*
 - [ ] Notes: `mcp.md`, `rag.md`, `context-providers.md`. *(`rag.md` and `context-providers.md` written; `mcp.md` not.)*
 
 Exit criteria

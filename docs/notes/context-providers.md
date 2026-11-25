@@ -42,7 +42,11 @@ The provider goes in `ChatClientAgentOptions.AIContextProviders`. The shortcut `
 name, description, tools)` has no parameter for it, so `OnCallAssistant.Create` builds the agent from
 `ChatClientAgentOptions` when a provider is given, and keeps the shortcut when not (so "RAG off" is the Phase 1 agent).
 
-The other mode, `OnDemandFunctionCalling`, exposes the same search as a tool the model calls itself. Not tried yet.
+The other mode, `OnDemandFunctionCalling`, exposes the same search as a tool the model calls itself (name and
+description from `FunctionToolName` / `FunctionToolDescription`). Used for the incident memory (`incident-memory.md`),
+not yet for the runbooks. Two things to know about it: the tool returns the formatted results, and **an empty result
+is an empty string** unless you supply a `ContextFormatter`; and several `TextSearchProvider`s on one agent each need
+their own `StateKey`, or MAF throws at construction.
 
 **The prompt.** With a provider, `OnCallAssistant.RunbookInstructions` is appended to the instructions: runbooks are
 "guidance, not evidence"; confirm with the tools; cite a runbook that shapes the answer as an evidence item with source

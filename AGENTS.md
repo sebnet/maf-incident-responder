@@ -202,6 +202,12 @@ dotnet user-secrets set "Foundry:ProjectEndpoint" "https://<resource>.services.a
 dotnet user-secrets set "Foundry:Model" "gpt-5.4-mini"
 dotnet run
 
+# Incident memory (optional, Phase 2): /diagnose <service>, then /confirm [what fixed it] saves it to a JSON file; the agent
+# searches it with a tool on later incidents. Use an absolute path (relative ones resolve from the working directory);
+# artifacts/ is git-ignored. The eval runner has no memory on purpose: runs must not learn from each other.
+dotnet user-secrets set "Foundry:EmbeddingModel" "text-embedding-3-small"
+dotnet user-secrets set "Memory:Path" "C:\path\to\repo\artifacts\memory\incidents.json"
+
 # MCP server for OpenCode (opencode.json runs this copy, not `dotnet run`: a running server locks the DLLs in
 # its bin/ and would make every solution build fail). Rebuild it after changing the server or the tools:
 dotnet build src/Responder/IncidentResponder.McpServer -o artifacts/mcp-server   # then restart the MCP server in OpenCode
