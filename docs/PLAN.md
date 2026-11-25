@@ -111,13 +111,18 @@ Samples
 - `02-agents/Agents/Agent_Step17_AdditionalAIContext`
 
 Tasks
-- [ ] Create `IncidentResponder.McpServer` exposing the telemetry tools (same descriptions). Agent consumes them
-      over MCP instead of in-process. Try it from Claude Code too.
-- [ ] RAG over `docs/runbooks/` (start simple: in-memory vector store; note the trade-offs).
+- [x] Create `IncidentResponder.McpServer` exposing the telemetry tools (same descriptions). Agent consumes them
+      over MCP instead of in-process. Try it from Claude Code too. *(Tried from OpenCode; it runs from
+      `artifacts/mcp-server` so it doesn't lock the build output. No eval run over MCP yet.)*
+- [x] RAG over `docs/runbooks/` (start simple: in-memory vector store; note the trade-offs).
+      *(Works, and the model cites a fitting runbook in 8 of 18 runs, but the search returns the wrong sections for
+      s01 and never the Mitigation sections: see `evals/results/phase-2.md`.)*
 - [ ] Incident memory: when a diagnosis is confirmed, store a short summary; on new incidents, surface similar
       past ones as additional context.
 - [ ] Evals: compare with Phase 1 (does the runbook help? does memory help or bias?).
-- [ ] Notes: `mcp.md`, `rag.md`, `context-providers.md`.
+      *(RAG part done, partial: `evals/results/phase-2.md`. Memory not started. Next experiments there: on-demand
+      search, whole-runbook retrieval; then re-run with `retrieval_hit`.)*
+- [ ] Notes: `mcp.md`, `rag.md`, `context-providers.md`. *(`rag.md` and `context-providers.md` written; `mcp.md` not.)*
 
 Exit criteria
 - Same or better accuracy than Phase 1; tools work over MCP; runbooks cited in evidence.
