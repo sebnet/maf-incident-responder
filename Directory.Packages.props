@@ -47,6 +47,13 @@
     <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
   </ItemGroup>
 
+  <ItemGroup Label="RAG (Phase 2)">
+    <!-- Same versions the MAF clone pins (nuget has Abstractions 10.11.1 and 11.0.1). In-memory vector store for the
+         runbook search: three small files, no database needed. -->
+    <PackageVersion Include="Microsoft.Extensions.VectorData.Abstractions" Version="10.10.0" />
+    <PackageVersion Include="CommunityToolkit.VectorData.InMemory" Version="1.0.1" />
+  </ItemGroup>
+
   <ItemGroup Label="Hosting">
     <!-- Stay on the 10.0.x servicing line (net10.0). 11.0.0 belongs to .NET 11. Aspire 13.6.5 needs ≥ 10.0.14. -->
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(ExtensionsVersion)" />
