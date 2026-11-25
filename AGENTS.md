@@ -201,6 +201,10 @@ cd src/Responder/IncidentResponder.Cli
 dotnet user-secrets set "Foundry:ProjectEndpoint" "https://<resource>.services.ai.azure.com/api/projects/<project>"
 dotnet user-secrets set "Foundry:Model" "gpt-5.4-mini"
 dotnet run
+
+# MCP server for OpenCode (opencode.json runs this copy, not `dotnet run`: a running server locks the DLLs in
+# its bin/ and would make every solution build fail). Rebuild it after changing the server or the tools:
+dotnet build src/Responder/IncidentResponder.McpServer -o artifacts/mcp-server   # then restart the MCP server in OpenCode
 ```
 
 ## 9. Testing strategy
