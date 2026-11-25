@@ -21,10 +21,12 @@ public sealed partial class RunbookSearch : IDisposable
     private const string CollectionName = "runbooks";
 
     private readonly VectorStoreCollection<string, RunbookChunk> _collection;
+    private readonly IReadOnlyList<RunbookChunk> _chunks;
 
     private RunbookSearch(VectorStoreCollection<string, RunbookChunk> collection, IReadOnlyList<RunbookChunk> chunks)
     {
         _collection = collection;
+        _chunks = chunks;
         SectionCount = chunks.Count;
         RunbookNames = [.. chunks.Select(c => c.RunbookName).Distinct(StringComparer.Ordinal)];
     }
@@ -110,17 +112,61 @@ public sealed partial class RunbookSearch : IDisposable
 #pragma warning restore CA1873
                 }
 
-                return hits.Select(h => new TextSearchProvider.TextSearchResult
-                {
-                    SourceName = h.RunbookName,
-                    SourceLink = $"docs/runbooks/{h.RunbookName}.md",
-                    Text = h.Text,
-                    RawRepresentation = h,
-                });
+                return ToResults(hits);
             },
             new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke },
             loggerFactory);
     }
+
+    /// <summary>
+    /// The sections named by <paramref name="sectionKeys"/>, each written <c>"runbook-name / Section heading"</c> (the form
+    /// used by <c>relevantSections</c> in the eval scenarios), in the order given. Throws when a name matches nothing: a
+    /// typo must not silently turn into "no context".
+    /// </summary>
+    public IReadOnlyList<RunbookHit> GetSections(IEnumerable<string> sectionKeys)
+    {
+        ArgumentNullException.ThrowIfNull(sectionKeys);
+        return
+        [
+            .. sectionKeys.Select(key =>
+            {
+                var chunk = _chunks.FirstOrDefault(c => string.Equals($"{c.RunbookName} / {c.Section}", key.Trim(), StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ArgumentException($"No runbook section '{key}'. Known: {string.Join("; ", _chunks.Select(c => $"{c.RunbookName} / {c.Section}"))}.", nameof(sectionKeys));
+                return new RunbookHit(chunk.RunbookName, chunk.Section, chunk.Text, null);
+            }),
+        ];
+    }
+
+    /// <summary>
+    /// <b>Measurement only, never a real mode.</b> A context provider that skips the search and always gives the agent the
+    /// sections named by <paramref name="sectionKeys"/>, whatever the question. The eval runner uses it ("oracle" mode)
+    /// to give the agent perfect retrieval by construction, to tell whether a bad answer comes from the search or from the
+    /// model: the sections are the scenario's answer key, so the result is not a valid score for the agent.
+    /// Same message format as <see cref="CreateContextProvider"/>, so the model sees the same kind of input.
+    /// </summary>
+    public TextSearchProvider CreateOracleContextProvider(
+        IReadOnlyList<string> sectionKeys, ILoggerFactory? loggerFactory = null, Action<IReadOnlyList<RunbookHit>>? onSearch = null)
+    {
+        ArgumentNullException.ThrowIfNull(sectionKeys);
+        var sections = GetSections(sectionKeys); // fails now, not in the middle of a run
+        return new TextSearchProvider(
+            (_, _) =>
+            {
+                onSearch?.Invoke(sections);
+                return Task.FromResult(ToResults(sections));
+            },
+            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke },
+            loggerFactory);
+    }
+
+    private static IEnumerable<TextSearchProvider.TextSearchResult> ToResults(IEnumerable<RunbookHit> hits) =>
+        hits.Select(h => new TextSearchProvider.TextSearchResult
+        {
+            SourceName = h.RunbookName,
+            SourceLink = $"docs/runbooks/{h.RunbookName}.md",
+            Text = h.Text,
+            RawRepresentation = h,
+        });
 
     /// <summary>The <paramref name="top"/> sections closest in meaning to <paramref name="query"/>, best first.</summary>
     public async Task<IReadOnlyList<RunbookHit>> SearchAsync(string query, int top, CancellationToken cancellationToken = default)

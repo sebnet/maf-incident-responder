@@ -95,7 +95,11 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
             List<RunbookHit>? hits = context.Runbooks is null ? null : [];
             try
             {
-                AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken, hits).ConfigureAwait(false);
+                // Oracle experiment: hand the agent the scenario's expected sections instead of searching (OracleMode).
+                IReadOnlyList<string>? oracleSections = context.Oracle
+                    ? scenario.Expected.RelevantSections ?? throw new InvalidOperationException($"Oracle mode needs expected.relevantSections in {scenario.Id}.")
+                    : null;
+                AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken, hits, oracleSections).ConfigureAwait(false);
                 metrics = RunMetrics.From(response); // before Result: a run whose answer doesn't parse still has its numbers
                 diagnosis = response.Result;
                 score = Scorer.Score(scenario.Expected, diagnosis, ToolCallInfo.From(response), context.Runbooks?.RunbookNames ?? [], ToSections(hits));

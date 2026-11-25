@@ -21,6 +21,10 @@ namespace IncidentResponder.Evals;
 /// Indexed runbooks, shared by all runs (the index is read-only). When set, every run's agent gets the closest
 /// sections added to its input. Null = Phase 1 agent, the baseline to compare against.
 /// </param>
+/// <param name="Oracle">
+/// Experiment, see <see cref="OracleMode"/>: with <paramref name="Runbooks"/> set, the agent is given each scenario's
+/// expected sections instead of a search result. Not a valid score for the agent.
+/// </param>
 public sealed record EvalContext(
     IChatClient ChatClient,
     ITelemetryQuery Telemetry,
@@ -30,7 +34,8 @@ public sealed record EvalContext(
     bool SensitiveTelemetry = false,
     string? McpServerPath = null,
     LgtmOptions? Lgtm = null,
-    RunbookSearch? Runbooks = null);
+    RunbookSearch? Runbooks = null,
+    bool Oracle = false);
 
 /// <summary>One diagnosis with the real model, for one scenario run.</summary>
 public static class DiagnosisRun
@@ -44,16 +49,28 @@ public static class DiagnosisRun
     /// When given (and RAG is on), receives every runbook section the search returned during this run, in order. The
     /// caller owns the list, so it still has what was retrieved if the run then fails.
     /// </param>
+    /// <param name="oracleSections">
+    /// Oracle experiment only: the sections to give the agent instead of searching (<see cref="OracleMode"/>). Null is the
+    /// normal search.
+    /// </param>
     public static async Task<AgentResponse<Diagnosis>> RunAsync(
-        EvalContext context, Alert alert, DateTimeOffset notBefore, CancellationToken cancellationToken, List<RunbookHit>? retrieved = null)
+        EvalContext context,
+        Alert alert,
+        DateTimeOffset notBefore,
+        CancellationToken cancellationToken,
+        List<RunbookHit>? retrieved = null,
+        IReadOnlyList<string>? oracleSections = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(alert);
 
         var middleware = new ToolCallMiddleware(context.LoggerFactory.CreateLogger<ToolCallMiddleware>(), context.Budget);
-        var runbookContext = context.Runbooks?.CreateContextProvider(
-            loggerFactory: context.LoggerFactory,
-            onSearch: retrieved is null ? null : hits => retrieved.AddRange(hits));
+        Action<IReadOnlyList<RunbookHit>>? record = retrieved is null ? null : hits => retrieved.AddRange(hits);
+        var runbookContext = context.Runbooks is null
+            ? null
+            : oracleSections is null
+                ? context.Runbooks.CreateContextProvider(loggerFactory: context.LoggerFactory, onSearch: record)
+                : context.Runbooks.CreateOracleContextProvider(oracleSections, context.LoggerFactory, record);
 
         if (string.IsNullOrWhiteSpace(context.McpServerPath))
         {

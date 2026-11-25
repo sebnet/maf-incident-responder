@@ -126,6 +126,19 @@ else
     runbooksPath = null;
 }
 
+// Oracle experiment (OracleMode): the agent is given the scenarios' expected sections instead of a search, to tell
+// whether bad answers come from the search or from the model. Checked now, before the first 5-minute settle.
+var oracle = evals.GetValue("Oracle", false);
+if (oracle)
+{
+    var oracleError = OracleMode.Check(settings.Phase, scenarios, runbooksPath is not null);
+    if (oracleError is not null)
+    {
+        Console.Error.WriteLine(oracleError);
+        return 1;
+    }
+}
+
 // The agent's spans (and one neutral parent span per run) → LGTM, so a run can be inspected in Tempo by its trace id.
 // No HttpClient instrumentation: it would also trace the runner's calls to /_ops/runtime (the fault injection) into
 // the Tempo the agent reads. Disposing the provider at the end flushes what is pending.
@@ -145,6 +158,23 @@ using var embeddings = runbooksPath is null ? null : ChatClientFactory.CreateFou
 runbooks = runbooksPath is null ? null : await RunbookSearch.LoadAsync(embeddings!, runbooksPath);
 using var runbooksLease = runbooks;
 
+if (oracle)
+{
+    // A typo in a scenario's relevantSections would silently give the agent nothing: fail before the first run.
+    try
+    {
+        foreach (var scenario in scenarios)
+        {
+            runbooks!.GetSections(scenario.Expected.RelevantSections!);
+        }
+    }
+    catch (ArgumentException ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 var context = new EvalContext(
     ChatClientFactory.CreateFoundry(new Uri(endpoint), model),
     new LgtmTelemetryQuery(http, lgtm),
@@ -154,7 +184,8 @@ var context = new EvalContext(
     telemetry.GetValue<bool>("SensitiveData"),
     mcpServerPath,
     lgtm,
-    runbooks);
+    runbooks,
+    oracle);
 var runner = new EvalRunner(context, new LabControl(http, labServices), settings, Console.Out);
 
 var runsDir = Path.Combine(repoRoot, "evals", "runs");
@@ -173,6 +204,13 @@ Console.WriteLine($"""
     Ctrl+C stops after clearing the active fault.
     """);
 
+if (oracle)
+{
+    Console.ForegroundColor = ConsoleColor.Yellow;
+    Console.WriteLine(OracleMode.Banner);
+    Console.ResetColor();
+}
+
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -190,6 +228,11 @@ catch (OperationCanceledException)
 }
 
 Console.WriteLine();
+if (oracle)
+{
+    Console.WriteLine(OracleMode.Banner);
+}
+
 Console.WriteLine($"Model {model}, commit {settings.Commit}, MAF {settings.MafVersion}, {DateTime.UtcNow:yyyy-MM-dd}");
 Console.WriteLine(Summary.ToMarkdown(runner.Records));
 return 0;

@@ -50,6 +50,22 @@ dotnet run --project evals/IncidentResponder.Evals -- --Evals:Phase phase-2-mcp 
 Each run starts its own server process with that run's not-before (`--NotBefore`), so runs stay isolated. The tools,
 their descriptions and the scoring are the same. Rebuilding the server while an eval runs fails (the DLLs are locked).
 
+**Runbooks (Phase 2).** `--Evals:RunbooksPath docs/runbooks` (plus `Foundry:EmbeddingModel`) turns RAG on: each run's
+agent is given the three runbook sections closest to the alert, and the runner records which ones (`retrieved`). Use a
+different `Evals:Phase` for RAG on and off (e.g. `phase-2-baseline`, `phase-2-rag`).
+
+**Oracle experiment (not a valid score).** `--Evals:Oracle true` skips the search and gives the agent each scenario's
+`expected.relevantSections` instead, so retrieval is perfect by construction. It answers one question: *when the right
+section is in the prompt, does the model follow it?* If it still doesn't, the limit is the model or the prompt, not the
+search. Because it hands the agent the answer key, the runner refuses to start unless the phase name contains `oracle`,
+needs `RunbooksPath` and `relevantSections` in every scenario it runs, prints a banner at the start and the end, and its
+numbers must never be compared with RAG on / off:
+
+```bash
+dotnet run --project evals/IncidentResponder.Evals -- --Evals:Scenarios s01,s02,s03 --Evals:Repetitions 3 \
+  --Evals:Phase phase-2-oracle --Evals:RunbooksPath docs/runbooks --Evals:Oracle true
+```
+
 Each diagnosis is traced to LGTM as service `incident-responder-evals` (the agent's spans under one parent span per
 run), and its trace id is in the run's JSON line: open it in Grafana to see what the model received and answered.
 The parent span carries only the phase and run number, never the scenario id or the expected answer: the agent's
