@@ -47,6 +47,21 @@ public static class OnCallAssistant
         """;
 
     /// <summary>
+    /// Appended to the instructions only when the agent has incident memory (<see cref="IncidentMemory"/>), so every other
+    /// agent keeps its exact prompt. The search is a tool the model calls, so the paragraph says when and with what: after
+    /// reading the logs, with the symptoms. The alert text says nothing about the cause (the s01 and s03 alerts are identical).
+    /// </summary>
+    public const string MemoryInstructions =
+        """
+
+        Past incidents: you can search the team's confirmed earlier incidents with the search_past_incidents tool.
+        Search with the symptoms you found in the logs and metrics (error messages, which metric moved), not with the alert text.
+        A result is a hint from an earlier incident, not evidence about this one: check with the tools that the symptoms match
+        before you suggest the same fix, and say when they do not. If one helps, cite it as an evidence item with source
+        "incident:<id>". If none fits, ignore them.
+        """;
+
+    /// <summary>
     /// The user message for a diagnosis. Part of the prompt: changes here are prompt changes (AGENTS.md §6.8).
     /// </summary>
     public static string DiagnoseRequest(Alert alert)
@@ -91,11 +106,20 @@ public static class OnCallAssistant
     /// Optional extra context added to the model's input before each run (Phase 2: runbooks, see
     /// <see cref="RunbookSearch.CreateContextProvider"/>). Null keeps the Phase 1 agent exactly as it was.
     /// </param>
+    /// <param name="memoryProvider">
+    /// Optional search over confirmed past incidents (Phase 2, see <see cref="IncidentMemory.CreateContextProvider"/>): a
+    /// tool the model calls itself. Null means no memory, and no memory paragraph in the prompt.
+    /// </param>
     public static AIAgent Create(
-        IChatClient chatClient, TelemetryTools tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false, AIContextProvider? contextProvider = null)
+        IChatClient chatClient,
+        TelemetryTools tools,
+        ToolCallMiddleware toolMiddleware,
+        bool sensitiveTelemetry = false,
+        AIContextProvider? contextProvider = null,
+        AIContextProvider? memoryProvider = null)
     {
         ArgumentNullException.ThrowIfNull(tools);
-        return Create(chatClient, tools.AsAITools(), toolMiddleware, sensitiveTelemetry, contextProvider);
+        return Create(chatClient, tools.AsAITools(), toolMiddleware, sensitiveTelemetry, contextProvider, memoryProvider);
     }
 
     /// <summary>
@@ -103,23 +127,40 @@ public static class OnCallAssistant
     /// (<see cref="TelemetryTools.AsAITools"/>) or tools listed by an MCP client (Phase 2).
     /// </summary>
     public static AIAgent Create(
-        IChatClient chatClient, IList<AITool> tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false, AIContextProvider? contextProvider = null)
+        IChatClient chatClient,
+        IList<AITool> tools,
+        ToolCallMiddleware toolMiddleware,
+        bool sensitiveTelemetry = false,
+        AIContextProvider? contextProvider = null,
+        AIContextProvider? memoryProvider = null)
     {
         ArgumentNullException.ThrowIfNull(chatClient);
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(toolMiddleware);
 
         // The shortcut overload has no place for a context provider, so with one the agent is built from options.
-        // Without one the Phase 1 construction is kept as it was: "RAG off" must be the same agent as before.
-        ChatClientAgent agent = contextProvider is null
-            ? chatClient.AsAIAgent(instructions: Instructions, name: Name, description: Description, tools: tools)
-            : chatClient.AsAIAgent(new ChatClientAgentOptions
+        // Without any the Phase 1 construction is kept as it was: "RAG off, no memory" must be the same agent as before.
+        // Each provider brings its own paragraph, so an agent only reads about what it has.
+        ChatClientAgent agent;
+        if (contextProvider is null && memoryProvider is null)
+        {
+            agent = chatClient.AsAIAgent(instructions: Instructions, name: Name, description: Description, tools: tools);
+        }
+        else
+        {
+            AIContextProvider[] providers = [.. new[] { contextProvider, memoryProvider }.OfType<AIContextProvider>()];
+            agent = chatClient.AsAIAgent(new ChatClientAgentOptions
             {
                 Name = Name,
                 Description = Description,
-                ChatOptions = new() { Instructions = Instructions + RunbookInstructions, Tools = tools },
-                AIContextProviders = [contextProvider],
+                ChatOptions = new()
+                {
+                    Instructions = Instructions + (contextProvider is null ? string.Empty : RunbookInstructions) + (memoryProvider is null ? string.Empty : MemoryInstructions),
+                    Tools = tools,
+                },
+                AIContextProviders = providers,
             });
+        }
 
         return agent
             .AsBuilder()

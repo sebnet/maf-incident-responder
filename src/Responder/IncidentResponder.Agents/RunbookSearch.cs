@@ -20,6 +20,9 @@ public sealed partial class RunbookSearch : IDisposable
 {
     private const string CollectionName = "runbooks";
 
+    // Each TextSearchProvider needs its own state key; the default is the type name, shared by the memory's provider.
+    private const string StateKey = "RunbookSearch";
+
     private readonly VectorStoreCollection<string, RunbookChunk> _collection;
     private readonly IReadOnlyList<RunbookChunk> _chunks;
 
@@ -114,7 +117,7 @@ public sealed partial class RunbookSearch : IDisposable
 
                 return ToResults(hits);
             },
-            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke },
+            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke, StateKey = StateKey },
             loggerFactory);
     }
 
@@ -155,7 +158,7 @@ public sealed partial class RunbookSearch : IDisposable
                 onSearch?.Invoke(sections);
                 return Task.FromResult(ToResults(sections));
             },
-            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke },
+            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke, StateKey = StateKey },
             loggerFactory);
     }
 

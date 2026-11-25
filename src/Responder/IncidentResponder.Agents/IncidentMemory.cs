@@ -40,6 +40,7 @@ public sealed partial class IncidentMemory : IDisposable
     public const string ToolName = "search_past_incidents";
 
     private const string CollectionName = "incidents";
+    private const string StateKey = "IncidentMemory";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -183,6 +184,9 @@ public sealed partial class IncidentMemory : IDisposable
             new TextSearchProviderOptions
             {
                 SearchTime = TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling,
+                // MAF refuses two providers with the same state key, and the default is the type name: the runbook
+                // provider is a TextSearchProvider as well.
+                StateKey = StateKey,
                 FunctionToolName = ToolName,
                 FunctionToolDescription =
                     "Searches the team's confirmed past incidents by meaning. Pass the symptoms you found (error messages, which metric " +
