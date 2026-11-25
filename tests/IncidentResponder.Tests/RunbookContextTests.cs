@@ -76,6 +76,7 @@ public sealed class RunbookContextTests : IDisposable
         var options = Assert.Single(chat.Options);
         Assert.NotNull(options);
         Assert.Contains("on-call SRE assistant", options.Instructions, StringComparison.Ordinal);
+        Assert.Contains("runbook:<SourceDocName>", options.Instructions, StringComparison.Ordinal);
         Assert.Contains(options.Tools ?? [], t => t.Name == TelemetryTools.GetErrorLogsName);
         Assert.Equal(OnCallAssistant.Name, agent.Name);
     }
@@ -128,5 +129,19 @@ public sealed class RunbookContextTests : IDisposable
         await agent.RunAsync("Npgsql timeouts, connection pool at maximum", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("Additional Context", AllText(chat.Requests.Single()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_a_runbook_provider_the_prompt_is_exactly_the_phase_1_prompt()
+    {
+        var chat = new FakeChatClient().EnqueueText("done");
+        var agent = OnCallAssistant.Create(
+            chat, new TelemetryTools(new StubTelemetryQuery(), TimeProvider.System), Middleware());
+
+        await agent.RunAsync("what's wrong?", cancellationToken: TestContext.Current.CancellationToken);
+
+        var options = Assert.Single(chat.Options);
+        Assert.NotNull(options);
+        Assert.Equal(OnCallAssistant.Instructions, options.Instructions);
     }
 }

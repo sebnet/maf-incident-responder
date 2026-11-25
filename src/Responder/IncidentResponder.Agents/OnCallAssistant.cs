@@ -33,6 +33,20 @@ public static class OnCallAssistant
         """;
 
     /// <summary>
+    /// Appended to <see cref="Instructions"/> only when the agent has a runbook context provider, so the agent without
+    /// RAG keeps the exact Phase 1 prompt and an eval difference can be attributed to the runbooks alone.
+    /// "SourceDocName" is the label <see cref="RunbookSearch.CreateContextProvider"/> puts on each retrieved section.
+    /// </summary>
+    public const string RunbookInstructions =
+        """
+
+        Runbooks: the team's runbooks may appear as additional context before you start.
+        They are guidance, not evidence: confirm every claim with the tools.
+        If a runbook shapes your diagnosis or your suggested actions, cite it as an evidence item
+        with source "runbook:<SourceDocName>". If none applies, ignore them.
+        """;
+
+    /// <summary>
     /// The user message for a diagnosis. Part of the prompt: changes here are prompt changes (AGENTS.md §6.8).
     /// </summary>
     public static string DiagnoseRequest(Alert alert)
@@ -103,7 +117,7 @@ public static class OnCallAssistant
             {
                 Name = Name,
                 Description = Description,
-                ChatOptions = new() { Instructions = Instructions, Tools = tools },
+                ChatOptions = new() { Instructions = Instructions + RunbookInstructions, Tools = tools },
                 AIContextProviders = [contextProvider],
             });
 
