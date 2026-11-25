@@ -1,0 +1,115 @@
+# Oracle retrieval: is it the search or the model? — notes
+
+- Phase: 2
+- Not a MAF concept: an **evaluation experiment**, kept here as raw material for the Phase 2 blog post.
+- Related: `rag.md`, `context-providers.md`, `evals/results/phase-2.md`, `evals/README.md` ("Oracle experiment")
+- Status: **built and tested (123 tests), not run yet.** The results section is empty on purpose.
+
+## The question
+
+After the first RAG evals (18 runs, `evals/results/phase-2.md`) the agent cited a runbook in 8 runs, always a fitting
+one, but its **advice did not change**: on s03 it suggested raising the connection pool size in every run, with or
+without RAG, although the pool runbook says "Don't just raise Max Pool Size". Two explanations were on the table:
+
+1. **The search.** The sentence never reached the model.
+2. **The model.** `gpt-4.1-mini` is not capable enough to follow a runbook against what the error message says.
+
+Both fit the numbers. The experiment is built to tell them apart.
+
+## How we got here (the order matters for the post)
+
+1. **A CLI run (`/diagnose orders-api`) showed retrieval working,** with the right runbook's *Overview* on top and two
+   sections of another runbook behind it. Scores 0.61 / 0.59 / 0.58: too close to mean anything.
+2. **The first eval showed s01 never cited a runbook.** The author noticed it ("strange that s01 didn't take anything
+   from the runbook"). Instead of guessing, we read the prompts the model had received, which the eval already
+   exports as traces to Tempo. The model had been given `orders-api-high-latency` and
+   `orders-api-postgres-pool-exhausted`, not the 5xx runbook. It ignored them and diagnosed correctly, which is what
+   "guidance, not evidence" in the prompt asks for.
+3. **The same three sections came back for s01 #1 and for all three s03 runs** (for s01 #2, #3 and an s02 run we only
+   extracted the runbook names: the same two runbooks). The s01 and s03 alerts are word for word identical ("orders-api error
+   rate above 5% for 2 minutes"), and the search runs before the model has read any telemetry. So the search cannot
+   tell a catalog failure from a pool failure. For s03 it returned the right runbook, but only its *Signals* section.
+   *Mitigation*, the one with "Don't just raise Max Pool Size", was in no prompt of the three runs we read. The Signals
+   section even quotes the database error ("raise 'Max Pool Size'"), and one run wrote "as per ... runbook guidance".
+4. **A question made us distrust our own column.** "Advice ok" was 6/6 on s01. The author asked why, since the model had
+   not output the runbook's mitigation. Answer: the check only looks for one forbidden phrase, so it passes with RAG
+   off, with no advice, and by luck. Renamed "No forbidden advice". The lesson: a metric that cannot fail tells you
+   nothing. Before trusting a column, ask what answer would make it fail.
+5. **Then: "isn't it just luck?"** Right: if the runbook never reached the prompt, a pass or a fail says nothing about
+   the runbook. That split the evaluation in two: *retrieval* (did the section arrive?) and *behaviour* (did the model
+   follow it once it did?). We added `retrieval_hit` and a record of what each run was given.
+6. **Then: "maybe the model is not capable enough."** Possible, and the data could not say. The author has only
+   `gpt-4.1-mini` available, so a model comparison was not an option. The oracle experiment needs no second model.
+
+## The experiment
+
+Skip the search. Give the agent the runbook sections a human marked as relevant for each scenario
+(`relevantSections` in the scenario file), through the same "Additional Context" message and the same prompt. Retrieval is
+now perfect **by construction**, so any remaining failure is not the search.
+
+```
+normal RAG:   alert text ──search──► top 3 sections ──► prompt ──► model
+oracle:       (no search) ─────────► scenario's expected sections ──► prompt ──► model
+```
+
+What it uses and where it lives:
+
+- `RunbookSearch.GetSections(keys)`: finds chunks by `"runbook / Section"`, and throws on a typo (it would otherwise
+  hand the agent nothing, and look like a model failure).
+- `RunbookSearch.CreateOracleContextProvider(keys)`: the same `TextSearchProvider` and message format as the real search,
+  with a delegate that ignores the question.
+- `--Evals:Oracle true` in the eval runner.
+
+Guard rails, because it uses the answer key:
+
+- The runner **refuses to start** unless the phase name contains `oracle`, `RunbooksPath` is set, and every scenario has
+  `relevantSections` (checked before the first 5-minute settle).
+- A banner at the start and at the end says the result is not a valid score for the agent.
+- It never touches the normal path: with the flag off nothing changes, and a test pins that.
+- Its numbers are never compared with RAG on / off.
+
+```powershell
+dotnet run --project evals/IncidentResponder.Evals -- --Evals:Scenarios s01,s02,s03 --Evals:Repetitions 3 `
+  --Evals:Phase phase-2-oracle --Evals:RunbooksPath docs/runbooks --Evals:Oracle true
+```
+
+## How to read the result (decided before running it)
+
+Look at s03 first: the model wants to say "raise the pool size" by default, so it is the only scenario where the advice
+check can fail.
+
+| With the Mitigation section in the prompt, s03 "No forbidden advice" is... | Meaning | Next |
+|---|---|---|
+| Mostly passing, and it cites the section | The search was the problem | Fix retrieval: on-demand search (the model searches after reading the logs), or return the whole runbook of the best hit |
+| Still failing in most runs | The model or the prompt is the limit | A clearer instruction about forbidden steps; a stronger model if one is deployed. Only then compare models, one change at a time |
+| Mixed | Both matter, or the sample is too small | More runs before deciding |
+
+s01 and s02 are included as controls: they show whether the model's *diagnosis* changes when it is handed relevant
+text (for s01 it never got any before).
+
+## Results
+
+*Pending. Run it, then fill in: runs per scenario, "No forbidden advice" for s03, runbook citations, tokens and cost
+against the RAG-on runs, and which row of the table above applies.*
+
+## Caveats to say out loud in the post
+
+- **It uses the answer key.** It measures the model, not the agent. It says nothing about how well the search works.
+- **Small sample:** 3 runs per scenario. The same agent got s02 right in 3/3 runs one week and 1/3 the next.
+- **One model.** "The model is not capable enough" can only be answered for `gpt-4.1-mini`.
+- **The advice check is a phrase match.** It also flags "do not raise the pool size", so a flagged run's actions have to
+  be read.
+- **Hand-picked sections.** `relevantSections` is a human judgement of which section matters. It is written once, per
+  scenario, and the agent never sees it.
+
+## Lessons that generalise (blog hooks)
+
+1. **Evaluate retrieval and generation separately.** A bad answer can come from either, and one number hides which.
+2. **Read the prompts, not only the scores.** The trace of one run showed in minutes what the table could not.
+3. **A metric that cannot fail measures nothing.** Ask what would make it fail before you trust a pass.
+4. **When the cause is unclear, build an experiment that removes one cause**, and decide how to read it before you run it.
+5. **Frameworks swallow errors.** `TextSearchProvider` catches every failure of the search and carries on without
+   context. Pass it a logger.
+6. **Change one thing at a time.** Model, retrieval and prompt changes in the same run make the numbers unreadable.
+7. **The alert is not the cause.** A search made before the model has read any telemetry cannot use what the telemetry
+   shows. That is a design limit of "search once, before the run", not a bug.
