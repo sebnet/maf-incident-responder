@@ -17,11 +17,19 @@ public sealed partial class HashingEmbeddingGenerator : IEmbeddingGenerator<stri
     /// <summary>Every text that was embedded, in order (to assert what was sent to the "model").</summary>
     public List<string> Inputs { get; } = [];
 
+    /// <summary>When true every call throws, like a model deployment that went away after the index was built.</summary>
+    public bool Fail { get; set; }
+
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values,
         EmbeddingGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        if (Fail)
+        {
+            throw new InvalidOperationException("embedding deployment not found");
+        }
+
         var result = new GeneratedEmbeddings<Embedding<float>>();
         foreach (var value in values)
         {

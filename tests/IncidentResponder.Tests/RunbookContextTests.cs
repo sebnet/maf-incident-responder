@@ -1,6 +1,7 @@
 using IncidentResponder.Agents;
 using IncidentResponder.Tests.Fakes;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -77,6 +78,44 @@ public sealed class RunbookContextTests : IDisposable
         Assert.Contains("on-call SRE assistant", options.Instructions, StringComparison.Ordinal);
         Assert.Contains(options.Tools ?? [], t => t.Name == TelemetryTools.GetErrorLogsName);
         Assert.Equal(OnCallAssistant.Name, agent.Name);
+    }
+
+    [Fact]
+    public async Task Each_search_logs_which_sections_it_retrieved()
+    {
+        var embeddings = new HashingEmbeddingGenerator();
+        using var search = await RunbookSearch.LoadAsync(embeddings, _directory, TestContext.Current.CancellationToken);
+        var logs = new RecordingLoggerFactory();
+        var chat = new FakeChatClient().EnqueueText("done");
+        var agent = OnCallAssistant.Create(
+            chat, new TelemetryTools(new StubTelemetryQuery(), TimeProvider.System), Middleware(),
+            contextProvider: search.CreateContextProvider(top: 2, loggerFactory: logs));
+
+        await agent.RunAsync("Npgsql timeouts, connection pool at maximum", cancellationToken: TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(logs.Entries, e => e.Message.StartsWith("Runbook search", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains("orders-api-postgres-pool / Signals", entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_failing_search_does_not_stop_the_run_and_is_logged_as_an_error()
+    {
+        var embeddings = new HashingEmbeddingGenerator();
+        using var search = await RunbookSearch.LoadAsync(embeddings, _directory, TestContext.Current.CancellationToken);
+        var logs = new RecordingLoggerFactory();
+        var chat = new FakeChatClient().EnqueueText("done");
+        var agent = OnCallAssistant.Create(
+            chat, new TelemetryTools(new StubTelemetryQuery(), TimeProvider.System), Middleware(),
+            contextProvider: search.CreateContextProvider(loggerFactory: logs));
+        embeddings.Fail = true; // the index exists, but embedding the query now fails
+
+        var response = await agent.RunAsync("what's wrong?", cancellationToken: TestContext.Current.CancellationToken);
+
+        // The agent answers without runbooks: MAF swallows the failure. Only the log says it happened.
+        Assert.Equal("done", response.Text);
+        Assert.DoesNotContain("Additional Context", AllText(chat.Requests.Single()), StringComparison.Ordinal);
+        Assert.Contains(logs.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Failed to search", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -55,7 +55,7 @@ public static class DiagnosisRun
                 new TelemetryTools(context.Telemetry, context.Time, notBefore),
                 middleware,
                 context.SensitiveTelemetry,
-                context.Runbooks?.CreateContextProvider());
+                context.Runbooks?.CreateContextProvider(loggerFactory: context.LoggerFactory));
 
             // DiagnoseAsync starts its own fresh session.
             return await OnCallAssistant.DiagnoseAsync(agent, alert, cancellationToken).ConfigureAwait(false);
@@ -82,7 +82,8 @@ public static class DiagnosisRun
         IList<AITool> tools = [.. (await mcpClient.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Cast<AITool>()];
 
         var mcpAgent = OnCallAssistant.Create(
-            context.ChatClient, tools, middleware, context.SensitiveTelemetry, context.Runbooks?.CreateContextProvider());
+            context.ChatClient, tools, middleware, context.SensitiveTelemetry,
+            context.Runbooks?.CreateContextProvider(loggerFactory: context.LoggerFactory));
         // The response is complete when this returns (messages and usage are plain data): the server can stop after it.
         return await OnCallAssistant.DiagnoseAsync(mcpAgent, alert, cancellationToken).ConfigureAwait(false);
     }

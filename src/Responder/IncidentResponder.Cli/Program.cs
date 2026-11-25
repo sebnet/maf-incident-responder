@@ -7,6 +7,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
@@ -117,7 +118,7 @@ builder.Services.AddSingleton(sp => OnCallAssistant.Create(
     mcpTools ?? sp.GetRequiredService<TelemetryTools>().AsAITools(),
     sp.GetRequiredService<ToolCallMiddleware>(),
     sensitiveTelemetry,
-    runbooks?.CreateContextProvider()));
+    runbooks?.CreateContextProvider(loggerFactory: sp.GetRequiredService<ILoggerFactory>())));
 
 using var host = builder.Build();
 await host.StartAsync(); // starts the OpenTelemetry providers (hosted service); StopAsync at the end flushes them

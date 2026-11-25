@@ -1,6 +1,8 @@
+using System.Globalization;
 using CommunityToolkit.VectorData.InMemory;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.VectorData;
 
 namespace IncidentResponder.Agents;
@@ -14,7 +16,7 @@ public sealed record RunbookHit(string RunbookName, string Section, string Text,
 /// vectors in memory: three small files do not need a database. The cost of that choice is that the index is rebuilt
 /// (and the embedding model is called) on every process start.
 /// </summary>
-public sealed class RunbookSearch : IDisposable
+public sealed partial class RunbookSearch : IDisposable
 {
     private const string CollectionName = "runbooks";
 
@@ -76,13 +78,28 @@ public sealed class RunbookSearch : IDisposable
     /// (<c>SourceDocName</c>) so the model can cite it. By default the search text is the current request only: with
     /// <c>RecentMessageMemoryLimit</c> at 0, a follow-up like "and the second one?" is searched as exactly that.
     /// </summary>
-    public TextSearchProvider CreateContextProvider(int top = 3)
+    /// <param name="top">How many sections to add per run.</param>
+    /// <param name="loggerFactory">
+    /// Strongly recommended. <see cref="TextSearchProvider"/> catches every exception of the search (a failing embedding
+    /// call, say) and carries on without context: without a logger that failure is invisible and RAG silently turns
+    /// into "no runbooks". With one, the failure is logged as an error and each search logs what it retrieved.
+    /// </param>
+    public TextSearchProvider CreateContextProvider(int top = 3, ILoggerFactory? loggerFactory = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(top, 1);
+        var logger = loggerFactory?.CreateLogger<RunbookSearch>();
         return new TextSearchProvider(
             async (text, cancellationToken) =>
             {
                 var hits = await SearchAsync(text, top, cancellationToken).ConfigureAwait(false);
+                if (logger is not null && logger.IsEnabled(LogLevel.Information))
+                {
+                    // CA1873 false positive: the IsEnabled guard above is not recognised for [LoggerMessage] methods.
+#pragma warning disable CA1873
+                    LogSearch(logger, text.Length, DescribeHits(hits));
+#pragma warning restore CA1873
+                }
+
                 return hits.Select(h => new TextSearchProvider.TextSearchResult
                 {
                     SourceName = h.RunbookName,
@@ -91,7 +108,8 @@ public sealed class RunbookSearch : IDisposable
                     RawRepresentation = h,
                 });
             },
-            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke });
+            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke },
+            loggerFactory);
     }
 
     /// <summary>The <paramref name="top"/> sections closest in meaning to <paramref name="query"/>, best first.</summary>
@@ -113,4 +131,12 @@ public sealed class RunbookSearch : IDisposable
     }
 
     public void Dispose() => _collection.Dispose();
+
+    private static string DescribeHits(IReadOnlyList<RunbookHit> hits) =>
+        hits.Count == 0
+            ? "no hits"
+            : string.Join(", ", hits.Select(h => string.Create(CultureInfo.InvariantCulture, $"{h.RunbookName} / {h.Section} ({h.Score:0.00})")));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Runbook search ({QueryChars} chars): {Hits}")]
+    private static partial void LogSearch(ILogger logger, int queryChars, string hits);
 }
