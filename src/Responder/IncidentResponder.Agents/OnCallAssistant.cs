@@ -68,31 +68,46 @@ public static class OnCallAssistant
     /// </summary>
     public const string TelemetrySourceName = "IncidentResponder.Agents";
 
+    private const string Description = "Investigates production symptoms using read-only logs, metrics and traces.";
+
     /// <param name="sensitiveTelemetry">
     /// Also put prompts, tool arguments, tool results and answers on the spans. Only for the local lab.
     /// </param>
-    public static AIAgent Create(IChatClient chatClient, TelemetryTools tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false)
+    /// <param name="contextProvider">
+    /// Optional extra context added to the model's input before each run (Phase 2: runbooks, see
+    /// <see cref="RunbookSearch.CreateContextProvider"/>). Null keeps the Phase 1 agent exactly as it was.
+    /// </param>
+    public static AIAgent Create(
+        IChatClient chatClient, TelemetryTools tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false, AIContextProvider? contextProvider = null)
     {
         ArgumentNullException.ThrowIfNull(tools);
-        return Create(chatClient, tools.AsAITools(), toolMiddleware, sensitiveTelemetry);
+        return Create(chatClient, tools.AsAITools(), toolMiddleware, sensitiveTelemetry, contextProvider);
     }
 
     /// <summary>
     /// Same agent with any list of tools. The agent does not care where a tool runs: in-process functions
     /// (<see cref="TelemetryTools.AsAITools"/>) or tools listed by an MCP client (Phase 2).
     /// </summary>
-    public static AIAgent Create(IChatClient chatClient, IList<AITool> tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false)
+    public static AIAgent Create(
+        IChatClient chatClient, IList<AITool> tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false, AIContextProvider? contextProvider = null)
     {
         ArgumentNullException.ThrowIfNull(chatClient);
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(toolMiddleware);
 
-        return chatClient
-            .AsAIAgent(
-                instructions: Instructions,
-                name: Name,
-                description: "Investigates production symptoms using read-only logs, metrics and traces.",
-                tools: tools)
+        // The shortcut overload has no place for a context provider, so with one the agent is built from options.
+        // Without one the Phase 1 construction is kept as it was: "RAG off" must be the same agent as before.
+        ChatClientAgent agent = contextProvider is null
+            ? chatClient.AsAIAgent(instructions: Instructions, name: Name, description: Description, tools: tools)
+            : chatClient.AsAIAgent(new ChatClientAgentOptions
+            {
+                Name = Name,
+                Description = Description,
+                ChatOptions = new() { Instructions = Instructions, Tools = tools },
+                AIContextProviders = [contextProvider],
+            });
+
+        return agent
             .AsBuilder()
             // Agent-level telemetry: an invoke_agent span per run, and MAF also turns on its chat telemetry below the
             // function-calling loop, so each model round trip gets its own chat span and each tool an execute_tool span.

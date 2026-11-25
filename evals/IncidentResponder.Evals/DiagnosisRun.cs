@@ -17,6 +17,10 @@ namespace IncidentResponder.Evals;
 /// (started with that run's not-before) instead of in-process.
 /// </param>
 /// <param name="Lgtm">LGTM URLs handed to the MCP server. Only used with <paramref name="McpServerPath"/>.</param>
+/// <param name="Runbooks">
+/// Indexed runbooks, shared by all runs (the index is read-only). When set, every run's agent gets the closest
+/// sections added to its input. Null = Phase 1 agent, the baseline to compare against.
+/// </param>
 public sealed record EvalContext(
     IChatClient ChatClient,
     ITelemetryQuery Telemetry,
@@ -25,7 +29,8 @@ public sealed record EvalContext(
     ILoggerFactory LoggerFactory,
     bool SensitiveTelemetry = false,
     string? McpServerPath = null,
-    LgtmOptions? Lgtm = null);
+    LgtmOptions? Lgtm = null,
+    RunbookSearch? Runbooks = null);
 
 /// <summary>One diagnosis with the real model, for one scenario run.</summary>
 public static class DiagnosisRun
@@ -49,7 +54,8 @@ public static class DiagnosisRun
                 context.ChatClient,
                 new TelemetryTools(context.Telemetry, context.Time, notBefore),
                 middleware,
-                context.SensitiveTelemetry);
+                context.SensitiveTelemetry,
+                context.Runbooks?.CreateContextProvider());
 
             // DiagnoseAsync starts its own fresh session.
             return await OnCallAssistant.DiagnoseAsync(agent, alert, cancellationToken).ConfigureAwait(false);
@@ -75,7 +81,8 @@ public static class DiagnosisRun
             cancellationToken: cancellationToken).ConfigureAwait(false);
         IList<AITool> tools = [.. (await mcpClient.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Cast<AITool>()];
 
-        var mcpAgent = OnCallAssistant.Create(context.ChatClient, tools, middleware, context.SensitiveTelemetry);
+        var mcpAgent = OnCallAssistant.Create(
+            context.ChatClient, tools, middleware, context.SensitiveTelemetry, context.Runbooks?.CreateContextProvider());
         // The response is complete when this returns (messages and usage are plain data): the server can stop after it.
         return await OnCallAssistant.DiagnoseAsync(mcpAgent, alert, cancellationToken).ConfigureAwait(false);
     }

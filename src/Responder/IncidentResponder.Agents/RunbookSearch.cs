@@ -1,6 +1,7 @@
+using CommunityToolkit.VectorData.InMemory;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData;
-using CommunityToolkit.VectorData.InMemory;
 
 namespace IncidentResponder.Agents;
 
@@ -19,7 +20,14 @@ public sealed class RunbookSearch : IDisposable
 
     private readonly VectorStoreCollection<string, RunbookChunk> _collection;
 
-    private RunbookSearch(VectorStoreCollection<string, RunbookChunk> collection) => _collection = collection;
+    private RunbookSearch(VectorStoreCollection<string, RunbookChunk> collection, int sectionCount)
+    {
+        _collection = collection;
+        SectionCount = sectionCount;
+    }
+
+    /// <summary>How many runbook sections are indexed.</summary>
+    public int SectionCount { get; }
 
     /// <summary>
     /// Reads every <c>*.md</c> in <paramref name="directory"/> except README.md, splits them (see
@@ -59,7 +67,31 @@ public sealed class RunbookSearch : IDisposable
         var collection = store.GetCollection<string, RunbookChunk>(CollectionName);
         await collection.EnsureCollectionExistsAsync(cancellationToken);
         await collection.UpsertAsync(chunks, cancellationToken);
-        return new RunbookSearch(collection);
+        return new RunbookSearch(collection, chunks.Count);
+    }
+
+    /// <summary>
+    /// The agent-side half of RAG: a context provider that, before each agent run, searches with the user's request
+    /// and adds the top sections to the model's input as an "Additional Context" message, each with its runbook name
+    /// (<c>SourceDocName</c>) so the model can cite it. By default the search text is the current request only: with
+    /// <c>RecentMessageMemoryLimit</c> at 0, a follow-up like "and the second one?" is searched as exactly that.
+    /// </summary>
+    public TextSearchProvider CreateContextProvider(int top = 3)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(top, 1);
+        return new TextSearchProvider(
+            async (text, cancellationToken) =>
+            {
+                var hits = await SearchAsync(text, top, cancellationToken).ConfigureAwait(false);
+                return hits.Select(h => new TextSearchProvider.TextSearchResult
+                {
+                    SourceName = h.RunbookName,
+                    SourceLink = $"docs/runbooks/{h.RunbookName}.md",
+                    Text = h.Text,
+                    RawRepresentation = h,
+                });
+            },
+            new TextSearchProviderOptions { SearchTime = TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke });
     }
 
     /// <summary>The <paramref name="top"/> sections closest in meaning to <paramref name="query"/>, best first.</summary>

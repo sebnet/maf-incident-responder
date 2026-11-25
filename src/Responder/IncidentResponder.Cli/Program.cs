@@ -80,6 +80,31 @@ if (!string.IsNullOrWhiteSpace(mcpServerPath))
 
 await using var mcpLease = mcpClient; // disposes the client (and stops the server process) on exit; null is fine
 
+// Runbooks (Phase 2 RAG): off unless Runbooks:Path is set. The runbooks are embedded once, now, with the embedding
+// model of Foundry:EmbeddingModel (same resource as the chat model); every run then gets the closest sections added
+// to its input. Checked here so a wrong setting fails before the first question, not silently as "no RAG".
+RunbookSearch? runbooks = null;
+IEmbeddingGenerator<string, Embedding<float>>? embeddings = null; // also embeds every query later: lives as long as the CLI
+var runbooksPath = builder.Configuration["Runbooks:Path"];
+if (!string.IsNullOrWhiteSpace(runbooksPath))
+{
+    runbooksPath = Path.GetFullPath(runbooksPath);
+    var embeddingModel = builder.Configuration["Foundry:EmbeddingModel"];
+    if (!Directory.Exists(runbooksPath) || string.IsNullOrWhiteSpace(embeddingModel))
+    {
+        Console.Error.WriteLine(string.IsNullOrWhiteSpace(embeddingModel)
+            ? "Runbooks:Path is set but Foundry:EmbeddingModel is not (the deployment name, e.g. text-embedding-3-small)."
+            : $"Runbooks:Path does not exist: {runbooksPath}.");
+        return 1;
+    }
+
+    embeddings = ChatClientFactory.CreateFoundryEmbeddings(new Uri(endpoint), embeddingModel);
+    runbooks = await RunbookSearch.LoadAsync(embeddings, runbooksPath);
+}
+
+using var embeddingsLease = embeddings; // null is fine; taken after the block so it holds the real generator
+using var runbooksLease = runbooks;
+
 builder.Services.Configure<BudgetOptions>(builder.Configuration.GetSection("Budget"));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(lgtm);
@@ -91,7 +116,8 @@ builder.Services.AddSingleton(sp => OnCallAssistant.Create(
     sp.GetRequiredService<IChatClient>(),
     mcpTools ?? sp.GetRequiredService<TelemetryTools>().AsAITools(),
     sp.GetRequiredService<ToolCallMiddleware>(),
-    sensitiveTelemetry));
+    sensitiveTelemetry,
+    runbooks?.CreateContextProvider()));
 
 using var host = builder.Build();
 await host.StartAsync(); // starts the OpenTelemetry providers (hosted service); StopAsync at the end flushes them
@@ -106,6 +132,9 @@ Console.WriteLine($"{OnCallAssistant.Name} ({model}). Ask e.g. \"what's wrong wi
 Console.WriteLine(mcpTools is null
     ? "Tools: in-process."
     : $"Tools: {mcpTools.Count} from the MCP server ({string.Join(", ", mcpTools.Select(t => t.Name))}).");
+Console.WriteLine(runbooks is null
+    ? "Runbooks: off."
+    : $"Runbooks: {runbooks.SectionCount} sections from {runbooksPath}.");
 Console.WriteLine("Commands: /new (new chat session), /diagnose <service> (structured diagnosis, always a fresh session).");
 while (true)
 {

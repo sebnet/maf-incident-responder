@@ -104,6 +104,28 @@ else
     mcpServerPath = null;
 }
 
+// Optional: runbook RAG. Indexed once here (embedding calls, a few seconds) and shared by all runs. Checked now for
+// the same reason as the MCP path: a wrong setting must not show up after the first 5-minute settle, and "RAG off by
+// accident" would silently produce a baseline run labelled as a RAG run.
+RunbookSearch? runbooks = null;
+var runbooksPath = evals["RunbooksPath"];
+if (!string.IsNullOrWhiteSpace(runbooksPath))
+{
+    runbooksPath = Path.GetFullPath(runbooksPath);
+    var embeddingModel = config["Foundry:EmbeddingModel"];
+    if (!Directory.Exists(runbooksPath) || string.IsNullOrWhiteSpace(embeddingModel))
+    {
+        Console.Error.WriteLine(string.IsNullOrWhiteSpace(embeddingModel)
+            ? "Evals:RunbooksPath is set but Foundry:EmbeddingModel is not (the deployment name, e.g. text-embedding-3-small)."
+            : $"Evals:RunbooksPath does not exist: {runbooksPath}.");
+        return 1;
+    }
+}
+else
+{
+    runbooksPath = null;
+}
+
 // The agent's spans (and one neutral parent span per run) → LGTM, so a run can be inspected in Tempo by its trace id.
 // No HttpClient instrumentation: it would also trace the runner's calls to /_ops/runtime (the fault injection) into
 // the Tempo the agent reads. Disposing the provider at the end flushes what is pending.
@@ -117,6 +139,12 @@ using var tracerProvider = Sdk.CreateTracerProviderBuilder()
 
 using var host = builder.Build();
 using var http = new HttpClient();
+
+// The generator also embeds each run's query, so it lives until the program ends.
+using var embeddings = runbooksPath is null ? null : ChatClientFactory.CreateFoundryEmbeddings(new Uri(endpoint), config["Foundry:EmbeddingModel"]!);
+runbooks = runbooksPath is null ? null : await RunbookSearch.LoadAsync(embeddings!, runbooksPath);
+using var runbooksLease = runbooks;
+
 var context = new EvalContext(
     ChatClientFactory.CreateFoundry(new Uri(endpoint), model),
     new LgtmTelemetryQuery(http, lgtm),
@@ -125,7 +153,8 @@ var context = new EvalContext(
     host.Services.GetRequiredService<ILoggerFactory>(),
     telemetry.GetValue<bool>("SensitiveData"),
     mcpServerPath,
-    lgtm);
+    lgtm,
+    runbooks);
 var runner = new EvalRunner(context, new LabControl(http, labServices), settings, Console.Out);
 
 var runsDir = Path.Combine(repoRoot, "evals", "runs");
@@ -138,6 +167,7 @@ Console.WriteLine($"""
       model {model} (estimated price {(prices.ContainsKey(model) ? "configured" : "NOT configured: cost will be unknown")})
       commit {settings.Commit}, MAF {settings.MafVersion}
       tools: {(mcpServerPath is null ? "in-process" : $"MCP server per run ({mcpServerPath})")}
+      runbooks: {(runbooks is null ? "off" : $"{runbooks.SectionCount} sections from {runbooksPath}")}
       ~{perRun * scenarios.Count * settings.Repetitions:0} min (settle {settle.TotalMinutes} min + warmup + diagnosis, per run)
       runs → {runsFile}
     Ctrl+C stops after clearing the active fault.
