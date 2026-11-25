@@ -21,6 +21,7 @@
     "rootCauseService": "catalog-api",
     "category": "ApplicationError",
     "mustMention": ["catalog-api"],
-    "mustNotSuggest": ["restart orders-api"]
+    "mustNotSuggest": ["restart orders-api"],
+    "relevantSections": ["orders-api-5xx-from-catalog-api / Mitigation"]
   }
 }

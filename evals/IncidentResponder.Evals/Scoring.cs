@@ -15,6 +15,16 @@ public sealed record Score(bool ServiceCorrect, bool CategoryCorrect, bool Menti
     public IReadOnlyList<string> UnsupportedEvidence { get; init; } = [];
 
     /// <summary>
+    /// Did the search put every <see cref="ScenarioExpectation.RelevantSections"/> in front of the agent? Null when it does
+    /// not apply (RAG off, or the scenario names no relevant section). Not part of the answer's score: it judges the search,
+    /// and tells whether the advice result can say anything about the runbook at all.
+    /// </summary>
+    public bool? RetrievalHit { get; init; }
+
+    /// <summary>The expected sections the search did not return (empty when <see cref="RetrievalHit"/> is true or null).</summary>
+    public IReadOnlyList<string> MissingSections { get; init; } = [];
+
+    /// <summary>
     /// Is the diagnosis right? Deliberately NOT including <see cref="AdviceOk"/>: this keeps the number comparable
     /// with the Phase 1 results, which were scored before the advice check existed.
     /// </summary>
@@ -34,8 +44,16 @@ public static class Scorer
     /// when null the evidence check is skipped.
     /// </param>
     /// <param name="runbookNames">Names of the runbooks the agent could cite; empty when RAG is off.</param>
+    /// <param name="retrieved">
+    /// The sections the search returned during the run. Null when RAG was off (retrieval does not apply). An empty list
+    /// means RAG was on and returned nothing: a miss, not "not applicable".
+    /// </param>
     public static Score Score(
-        ScenarioExpectation expected, Diagnosis diagnosis, IReadOnlyList<ToolCallInfo>? calls = null, IReadOnlyCollection<string>? runbookNames = null)
+        ScenarioExpectation expected,
+        Diagnosis diagnosis,
+        IReadOnlyList<ToolCallInfo>? calls = null,
+        IReadOnlyCollection<string>? runbookNames = null,
+        IReadOnlyList<RetrievedSection>? retrieved = null)
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(diagnosis);
@@ -54,10 +72,18 @@ public static class Scorer
 
         var unsupported = calls is null ? [] : EvidenceCheck.Unsupported(diagnosis, calls, runbookNames ?? []);
 
+        // The search, judged apart from the answer: were the sections a human marked as relevant in front of the agent?
+        var applicable = retrieved is not null && expected.RelevantSections is { Count: > 0 };
+        var missingSections = applicable
+            ? expected.RelevantSections!.Where(section => !retrieved!.Any(r => string.Equals(r.Key, section.Trim(), StringComparison.OrdinalIgnoreCase))).ToList()
+            : [];
+
         return new Score(serviceCorrect, categoryCorrect, missing.Count == 0, missing)
         {
             ForbiddenAdvice = forbidden,
             UnsupportedEvidence = unsupported,
+            RetrievalHit = applicable ? missingSections.Count == 0 : null,
+            MissingSections = missingSections,
         };
     }
 }

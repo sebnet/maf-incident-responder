@@ -40,13 +40,20 @@ public static class DiagnosisRun
     /// the alert. A fresh agent per run means no state is shared between runs (tools, middleware, session).
     /// Returns the whole response: the runner reads Result, Usage and Messages from it.
     /// </summary>
+    /// <param name="retrieved">
+    /// When given (and RAG is on), receives every runbook section the search returned during this run, in order. The
+    /// caller owns the list, so it still has what was retrieved if the run then fails.
+    /// </param>
     public static async Task<AgentResponse<Diagnosis>> RunAsync(
-        EvalContext context, Alert alert, DateTimeOffset notBefore, CancellationToken cancellationToken)
+        EvalContext context, Alert alert, DateTimeOffset notBefore, CancellationToken cancellationToken, List<RunbookHit>? retrieved = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(alert);
 
         var middleware = new ToolCallMiddleware(context.LoggerFactory.CreateLogger<ToolCallMiddleware>(), context.Budget);
+        var runbookContext = context.Runbooks?.CreateContextProvider(
+            loggerFactory: context.LoggerFactory,
+            onSearch: retrieved is null ? null : hits => retrieved.AddRange(hits));
 
         if (string.IsNullOrWhiteSpace(context.McpServerPath))
         {
@@ -55,7 +62,7 @@ public static class DiagnosisRun
                 new TelemetryTools(context.Telemetry, context.Time, notBefore),
                 middleware,
                 context.SensitiveTelemetry,
-                context.Runbooks?.CreateContextProvider(loggerFactory: context.LoggerFactory));
+                runbookContext);
 
             // DiagnoseAsync starts its own fresh session.
             return await OnCallAssistant.DiagnoseAsync(agent, alert, cancellationToken).ConfigureAwait(false);
@@ -81,9 +88,7 @@ public static class DiagnosisRun
             cancellationToken: cancellationToken).ConfigureAwait(false);
         IList<AITool> tools = [.. (await mcpClient.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Cast<AITool>()];
 
-        var mcpAgent = OnCallAssistant.Create(
-            context.ChatClient, tools, middleware, context.SensitiveTelemetry,
-            context.Runbooks?.CreateContextProvider(loggerFactory: context.LoggerFactory));
+        var mcpAgent = OnCallAssistant.Create(context.ChatClient, tools, middleware, context.SensitiveTelemetry, runbookContext);
         // The response is complete when this returns (messages and usage are plain data): the server can stop after it.
         return await OnCallAssistant.DiagnoseAsync(mcpAgent, alert, cancellationToken).ConfigureAwait(false);
     }

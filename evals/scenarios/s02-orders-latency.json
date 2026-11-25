@@ -20,6 +20,7 @@
   "expected": {
     "rootCauseService": "orders-api",
     "category": "Latency",
-    "mustMention": ["latency"]
+    "mustMention": ["latency"],
+    "relevantSections": ["orders-api-high-latency / Mitigation"]
   }
 }

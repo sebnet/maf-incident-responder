@@ -10,6 +10,10 @@ namespace IncidentResponder.Evals;
 /// <param name="Error">Why the run didn't produce a usable diagnosis (it is then scored as wrong, not skipped).</param>
 /// <param name="NotBefore">Lower bound of every tool's look-back window in this run.</param>
 /// <param name="TraceId">Trace of the diagnosis in Tempo (service incident-responder-evals); null when not exported.</param>
+/// <param name="Retrieved">
+/// Runbook sections the search handed to the agent during this run (null when RAG was off). Saved so that retrieval can
+/// be judged apart from the answer, without digging the prompt out of Tempo.
+/// </param>
 public sealed record RunRecord(
     DateTimeOffset StartedAt,
     string Phase,
@@ -26,4 +30,12 @@ public sealed record RunRecord(
     RunMetrics? Metrics,
     decimal? EstimatedCostUsd,
     string? Error,
-    string? TraceId);
+    string? TraceId,
+    IReadOnlyList<RetrievedSection>? Retrieved = null);
+
+/// <summary>One runbook section that was put in front of the agent. The text is not kept: the runbook file has it.</summary>
+public sealed record RetrievedSection(string Runbook, string Section, double? Score)
+{
+    /// <summary>"runbook / Section", the form used by <c>expected.relevantSections</c> in the scenario files.</summary>
+    public string Key => $"{Runbook} / {Section}";
+}

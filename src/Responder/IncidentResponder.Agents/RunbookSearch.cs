@@ -88,7 +88,12 @@ public sealed partial class RunbookSearch : IDisposable
     /// call, say) and carries on without context: without a logger that failure is invisible and RAG silently turns
     /// into "no runbooks". With one, the failure is logged as an error and each search logs what it retrieved.
     /// </param>
-    public TextSearchProvider CreateContextProvider(int top = 3, ILoggerFactory? loggerFactory = null)
+    /// <param name="onSearch">
+    /// Called with the hits of every search, right after it. The eval runner uses it to record which sections each
+    /// run was given, so retrieval can be scored apart from the answer.
+    /// </param>
+    public TextSearchProvider CreateContextProvider(
+        int top = 3, ILoggerFactory? loggerFactory = null, Action<IReadOnlyList<RunbookHit>>? onSearch = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(top, 1);
         var logger = loggerFactory?.CreateLogger<RunbookSearch>();
@@ -96,6 +101,7 @@ public sealed partial class RunbookSearch : IDisposable
             async (text, cancellationToken) =>
             {
                 var hits = await SearchAsync(text, top, cancellationToken).ConfigureAwait(false);
+                onSearch?.Invoke(hits);
                 if (logger is not null && logger.IsEnabled(LogLevel.Information))
                 {
                     // CA1873 false positive: the IsEnabled guard above is not recognised for [LoggerMessage] methods.

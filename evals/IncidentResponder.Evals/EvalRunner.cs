@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using IncidentResponder.Agents;
 using IncidentResponder.Core;
 using Microsoft.Agents.AI;
 
@@ -90,12 +91,14 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
             Diagnosis? diagnosis = null;
             Score? score = null;
             string? error = null;
+            // Filled by the search during the run, so it is still there when the run fails afterwards. Null = RAG off.
+            List<RunbookHit>? hits = context.Runbooks is null ? null : [];
             try
             {
-                AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken).ConfigureAwait(false);
+                AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken, hits).ConfigureAwait(false);
                 metrics = RunMetrics.From(response); // before Result: a run whose answer doesn't parse still has its numbers
                 diagnosis = response.Result;
-                score = Scorer.Score(scenario.Expected, diagnosis, ToolCallInfo.From(response), context.Runbooks?.RunbookNames ?? []);
+                score = Scorer.Score(scenario.Expected, diagnosis, ToolCallInfo.From(response), context.Runbooks?.RunbookNames ?? [], ToSections(hits));
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or NotImplementedException))
             {
@@ -106,7 +109,7 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
             var latency = Stopwatch.GetElapsedTime(started).TotalSeconds;
             var cost = metrics is null ? null : CostEstimator.Estimate(settings.Prices.GetValueOrDefault(settings.Model), metrics);
             return new RunRecord(startedAt, settings.Phase, scenario.Id, repetition, settings.Model, settings.Commit, settings.MafVersion,
-                injectedAt, notBefore, latency, diagnosis, score, metrics, cost, error, span?.TraceId.ToHexString());
+                injectedAt, notBefore, latency, diagnosis, score, metrics, cost, error, span?.TraceId.ToHexString(), ToSections(hits));
         }
         finally
         {
@@ -114,6 +117,9 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
             await lab.ClearAllAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
+
+    private static List<RetrievedSection>? ToSections(List<RunbookHit>? hits) =>
+        hits?.Select(h => new RetrievedSection(h.RunbookName, h.Section, h.Score)).ToList();
 
     public static string Describe(RunRecord record)
     {
@@ -130,7 +136,26 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
                $"category {Mark(s.CategoryCorrect)} ({record.Diagnosis.Category}), mentions {Mark(s.MentionsOk)} | " +
                $"{m.RoundTrips} round trips, {m.ToolCalls} tools, {m.InputTokens?.ToString(CultureInfo.InvariantCulture) ?? "?"} in / " +
                $"{m.OutputTokens?.ToString(CultureInfo.InvariantCulture) ?? "?"} out tokens, {cost} | {record.LatencySeconds:0.0} s" +
+               RetrievalSuffix(record) +
                TraceSuffix(record);
+    }
+
+    /// <summary>With RAG on: what the search returned and whether it found the expected sections, so it is visible while the eval runs.</summary>
+    private static string RetrievalSuffix(RunRecord record)
+    {
+        if (record.Retrieved is null)
+        {
+            return string.Empty;
+        }
+
+        var found = record.Retrieved.Count == 0 ? "nothing" : string.Join(", ", record.Retrieved.Select(r => r.Key));
+        var verdict = record.Score?.RetrievalHit switch
+        {
+            true => "retrieval ok",
+            false => "retrieval MISS (" + string.Join(", ", record.Score.MissingSections) + ")",
+            null => "retrieval not scored",
+        };
+        return $" | {verdict}: {found}";
     }
 
     private static string Mark(bool ok) => ok ? "ok" : "WRONG";

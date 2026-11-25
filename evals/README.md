@@ -11,7 +11,7 @@ answer. That is what makes this project's evaluation objective.
 | `inject.target` / `inject.fault` | Body sent to `POST /_ops/runtime` on the target service |
 | `warmupSeconds` | How long to let traffic flow with the fault before asking the agent |
 | `alert` | What the agent is told (it is NOT told the target) |
-| `expected` | Ground truth: `rootCauseService`, `category`, `mustMention`, and optionally `mustNotSuggest` (advice the team's runbook explicitly forbids, e.g. `"pool size"`) |
+| `expected` | Ground truth: `rootCauseService`, `category`, `mustMention`, and optionally `mustNotSuggest` (advice the team's runbook explicitly forbids, e.g. `"pool size"`) and `relevantSections` (the runbook sections a good search must find, e.g. `"orders-api-postgres-pool-exhausted / Mitigation"`) |
 
 **Rule: ground truth is written by a human, from the injected fault. Never by a model.**
 
@@ -70,6 +70,7 @@ Azure pricing page. Without them, cost is reported as unknown, never as 0:
 | `category_correct` | `Diagnosis.Category == expected.category` |
 | `mentions_ok` | every `mustMention` term appears in RootCause or Evidence (case-insensitive) |
 | `advice_ok` (column "No forbidden advice") | none of `expected.mustNotSuggest` appears in `suggestedActions` (case-insensitive). **A pass does not mean the answer follows the runbook**, only that it avoided that phrase: it passes just as well with no advice, or with RAG off, and it can only fail where the model wants to say the forbidden thing (s03). Compare with the RAG-off runs before reading anything into it. Kept out of `all_correct` so that number stays comparable with Phase 1. A plain text match: it also flags "do not raise the pool size", so read the actions of a flagged run before blaming the model. |
+| `retrieval_hit` | RAG on only: did the search put every `expected.relevantSections` entry (`"runbook-name / Section heading"`, written by a human: the section holding the guidance that should change the agent's behaviour) in front of the agent? Judges the **search**, not the answer. It tells whether the advice result can say anything about the runbook: if the section never reached the prompt, a pass or a fail of `advice_ok` is about the model's defaults. Shown as hits/applicable runs, `-` when it does not apply (RAG off). Each run's record keeps the sections it was given (`retrieved`, with scores), and the console prints them after each run. |
 | `evidence_ok` | every cited `evidence.source` matches something the agent did: `logs:<service>` needs a `get_error_logs` call for that service, `metric(s):<service>` a `get_metric` call, `trace:<id>` a `get_trace` call for that id (a prefix of 8+ characters is accepted), `runbook:<name>` an existing runbook, with or without a trailing `.md` (never true when RAG is off). Any other form counts as unsupported: a model citing the alert text, say, is flagged too. It compares labels with recorded calls; it does not read the evidence summary. |
 | `round_trips`, `tool_calls`, `tools_used` | from the run's messages (`AgentResponse.Messages`) |
 | `budget_hits`, `failed_tool_calls` | tool results that are the budget message, or carry an exception |

@@ -10,8 +10,8 @@ public static class Summary
     {
         ArgumentNullException.ThrowIfNull(records);
         var sb = new StringBuilder();
-        sb.AppendLine("| Scenario | Runs | Service | Category | Mentions | All correct | No forbidden advice | Evidence ok | Round trips (avg) | Tool calls (avg) | Tokens in / out (avg) | Est. cost (total) | Latency (avg) | Budget hits | Errors |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| Scenario | Runs | Service | Category | Mentions | All correct | No forbidden advice | Evidence ok | Retrieval hit | Round trips (avg) | Tool calls (avg) | Tokens in / out (avg) | Est. cost (total) | Latency (avg) | Budget hits | Errors |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 
         foreach (var group in records.GroupBy(r => r.ScenarioId))
         {
@@ -26,6 +26,7 @@ public static class Summary
               .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.AllCorrect)}/{n} ")
               .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.AdviceOk)}/{n} ")
               .Append(CultureInfo.InvariantCulture, $"| {Count(runs, s => s.EvidenceOk)}/{n} ")
+              .Append(CultureInfo.InvariantCulture, $"| {RetrievalHits(runs)} ")
               .Append(CultureInfo.InvariantCulture, $"| {Average(metrics.Select(m => (double?)m.RoundTrips))} ")
               .Append(CultureInfo.InvariantCulture, $"| {Average(metrics.Select(m => (double?)m.ToolCalls))} ")
               .Append(CultureInfo.InvariantCulture, $"| {Average(metrics.Select(m => (double?)m.InputTokens), "0")} / {Average(metrics.Select(m => (double?)m.OutputTokens), "0")} ")
@@ -41,6 +42,18 @@ public static class Summary
     /// <summary>Runs without a score (errors) count as wrong.</summary>
     private static int Count(List<RunRecord> runs, Func<Score, bool> predicate) =>
         runs.Count(r => r.Score is { } s && predicate(s));
+
+    /// <summary>
+    /// Runs where the search found every expected section, out of the runs where that applies (RAG on, scenario names a
+    /// relevant section). "-" when it applies to none, e.g. a RAG-off eval: not "0/3", which would read as a failure.
+    /// </summary>
+    private static string RetrievalHits(List<RunRecord> runs)
+    {
+        var applicable = runs.Where(r => r.Score?.RetrievalHit is not null).ToList();
+        return applicable.Count == 0
+            ? "-"
+            : string.Create(CultureInfo.InvariantCulture, $"{applicable.Count(r => r.Score!.RetrievalHit == true)}/{applicable.Count}");
+    }
 
     /// <summary>"?" when any value is unknown: an average over part of the runs would look complete.</summary>
     private static string Average(IEnumerable<double?> values, string format = "0.0")

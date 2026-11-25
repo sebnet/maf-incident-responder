@@ -24,6 +24,12 @@ public sealed record ScenarioInjection(string Target, JsonElement Fault);
 public sealed record ScenarioAlert(string Service, string Signal, string Description);
 
 /// <param name="MustMention">Terms that must appear in the root cause or the evidence.</param>
+/// <param name="RelevantSections">
+/// Optional. Runbook sections ("runbook-name / Section heading") that a good search must put in front of the agent for
+/// this scenario: the ones holding the guidance that should change its behaviour. Written by a human. Scored apart from
+/// the answer (<c>retrieval_hit</c>): when the section never reached the prompt, the answer says nothing about the runbook.
+/// The agent never sees it.
+/// </param>
 /// <param name="MustNotSuggest">
 /// Optional. Terms that must NOT appear in the suggested actions: advice the team's runbook explicitly forbids
 /// (e.g. "Don't just raise Max Pool Size" → "pool size"). Written by a human from the runbook, never by a model.
@@ -34,7 +40,8 @@ public sealed record ScenarioExpectation(
     string RootCauseService,
     RootCauseCategory Category,
     IReadOnlyList<string> MustMention,
-    IReadOnlyList<string>? MustNotSuggest = null);
+    IReadOnlyList<string>? MustNotSuggest = null,
+    IReadOnlyList<string>? RelevantSections = null);
 
 public static class ScenarioLoader
 {
