@@ -10,7 +10,7 @@ public static class Summary
     {
         ArgumentNullException.ThrowIfNull(records);
         var sb = new StringBuilder();
-        sb.AppendLine("| Scenario | Runs | Service | Category | Mentions | All correct | Advice ok | Evidence ok | Round trips (avg) | Tool calls (avg) | Tokens in / out (avg) | Est. cost (total) | Latency (avg) | Budget hits | Errors |");
+        sb.AppendLine("| Scenario | Runs | Service | Category | Mentions | All correct | No forbidden advice | Evidence ok | Round trips (avg) | Tool calls (avg) | Tokens in / out (avg) | Est. cost (total) | Latency (avg) | Budget hits | Errors |");
         sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 
         foreach (var group in records.GroupBy(r => r.ScenarioId))
