@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
@@ -51,7 +52,7 @@ public static class Extensions
                         ["retry.attempt"] = args.AttemptNumber + 1,
                         ["retry.delay_ms"] = (long)args.RetryDelay.TotalMilliseconds,
                         ["retry.outcome"] = args.Outcome.Exception?.GetType().Name
-                            ?? ((int?)args.Outcome.Result?.StatusCode)?.ToString(),
+                            ?? ((int?)args.Outcome.Result?.StatusCode)?.ToString(CultureInfo.InvariantCulture),
                     }));
                     return default;
                 };
