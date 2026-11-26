@@ -125,7 +125,7 @@ Tasks
 - [ ] Evals: compare with Phase 1 (does the runbook help? does memory help or bias?).
       *(RAG part done, partial: `evals/results/phase-2.md`. Memory built but not evaluated. Next experiments: the oracle
       run, on-demand search for the runbooks, whole-runbook retrieval; then re-run with `retrieval_hit`.)*
-- [ ] Notes: `mcp.md`, `rag.md`, `context-providers.md`. *(`rag.md` and `context-providers.md` written; `mcp.md` not.)*
+- [x] Notes: `mcp.md`, `rag.md`, `context-providers.md`. *(Also `incident-memory.md` and `oracle-retrieval-experiment.md`.)*
 
 Exit criteria
 - Same or better accuracy than Phase 1; tools work over MCP; runbooks cited in evidence.
