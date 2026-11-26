@@ -110,8 +110,11 @@ the answer key. Details: `docs/notes/oracle-retrieval-experiment.md`.
 - **The model uses a runbook it receives:** it cited it in 9 of 9 runs, and the advice moved from "increase Max Pool Size"
   (12 of 12 earlier s03 runs) to "avoid increasing Max Pool Size as a permanent fix". So the weak point of the RAG runs above
   is the search, and `gpt-4.1-mini` is capable enough for this.
-- **The "No forbidden advice" column is wrong here:** the model repeats the phrase in the negative ("Do not restart
-  orders-api"), and the phrase match flags it (0/3 on s01 and s03). The check needs negation handling before the next comparison.
+- **The "No forbidden advice" column was wrong here, and the check is fixed:** the model repeats the phrase in the negative
+  ("Do not restart orders-api"), and the old phrase match flagged it (0/3 on s01 and s03 in the saved file). With negation
+  handling (`AdviceCheck`), the same answers score 3/3 on s01, s02 and s03, and the agent warned against the phrase in 6 of 6
+  runs of s01 and s03. The tables above were produced with the old check: their 0/3 and 0/6 on s03 are not changed here,
+  because the RAG-on answers really did suggest raising the pool size (the check still flags them).
 - **One real problem:** in all three s03 runs the category was `ResourceSaturation`, not `DatabaseConnectivity` (all
   correct: s01 3/3, s02 3/3, s03 0/3). Not explained, 3 runs. Untested idea: the *Signals* section is missing.
 

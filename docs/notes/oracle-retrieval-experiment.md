@@ -122,8 +122,12 @@ the search was the problem and not the model's capability (for this model and 3 
 - The "model is not capable enough" explanation is not supported. `gpt-4.1-mini` follows a runbook it is given.
 - Retrieval is the thing to fix. The candidates are the ones in `evals/results/phase-2.md`: on-demand search, and returning the
   whole runbook of the best hit.
-- **The scorer must change before the next comparison**: ignore a forbidden phrase that sits in a negated action ("do not",
-  "avoid", "never"), and say what that heuristic still gets wrong.
+- **The scorer had to change before the next comparison, and now has** (`AdviceCheck`, 2026-11-26): a forbidden phrase that
+  only appears after a negation cue in the same clause ("do not", "avoid", "never"...) is recorded as `warnedAgainst`, not as a
+  suggestion. The tests use the real answers of these runs. Scoring the saved answers with the new check: **"No forbidden
+  advice" is 3/3 on s01, 3/3 on s02 (no phrase defined) and 3/3 on s03, and the agent warned against the phrase in 6 of 6 runs
+  of s01 and s03.** The same check still flags the three earlier real answers that raised the pool size. The heuristic's
+  known limits (a comma does not end a clause; an unknown wording of a negation counts as a suggestion) are in the README.
 - Before trusting the category result: run s03 again with both `Signals` and `Mitigation` as the relevant sections.
 
 ## Caveats to say out loud in the post
