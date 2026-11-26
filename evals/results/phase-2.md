@@ -101,6 +101,20 @@ measures that the Mitigation section never arrived.
 - **Clean, single-cause, synthetic faults** with three small runbooks. Real incidents and corpora are harder.
 - **No judge of the explanation's quality.** Only fields, advice phrases and evidence labels are scored.
 
+## The oracle experiment: is it the search or the model?
+
+To tell the two apart, the agent was given the scenario's `Mitigation` section directly, with no search
+(`--Evals:Oracle true`, `20261126-133027-phase-2-oracle.jsonl`, s01 to s03 × 3). **Not a valid score for the agent**: it uses
+the answer key. Details: `docs/notes/oracle-retrieval-experiment.md`.
+
+- **The model uses a runbook it receives:** it cited it in 9 of 9 runs, and the advice moved from "increase Max Pool Size"
+  (12 of 12 earlier s03 runs) to "avoid increasing Max Pool Size as a permanent fix". So the weak point of the RAG runs above
+  is the search, and `gpt-4.1-mini` is capable enough for this.
+- **The "No forbidden advice" column is wrong here:** the model repeats the phrase in the negative ("Do not restart
+  orders-api"), and the phrase match flags it (0/3 on s01 and s03). The check needs negation handling before the next comparison.
+- **One real problem:** in all three s03 runs the category was `ResourceSaturation`, not `DatabaseConnectivity` (all
+  correct: s01 3/3, s02 3/3, s03 0/3). Not explained, 3 runs. Untested idea: the *Signals* section is missing.
+
 ## What to try next (not done)
 
 Each is its own commit, then an eval run with RAG on and off for s01 to s03, now with `retrieval_hit`:

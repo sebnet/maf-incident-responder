@@ -89,8 +89,42 @@ text (for s01 it never got any before).
 
 ## Results
 
-*Pending. Run it, then fill in: runs per scenario, "No forbidden advice" for s03, runbook citations, tokens and cost
-against the RAG-on runs, and which row of the table above applies.*
+Run on 2026-11-26: `evals/runs/20261126-133027-phase-2-oracle.jsonl`, s01 to s03 × 3, `gpt-4.1-mini`. By construction
+retrieval was a hit in 9 of 9 runs (the agent was given `Mitigation` of the scenario's runbook).
+
+| Scenario | All correct | Runbook cited | "No forbidden advice" (as scored) | Input tokens (avg) |
+|---|---|---|---|---|
+| s01-catalog-errors | 3/3 | 3/3 | 0/3 (all false alarms, see below) | 6,443 |
+| s02-orders-latency | 3/3 | 3/3 | 3/3 | 4,594 |
+| s03-db-pool-exhaustion | **0/3** (category) | 3/3 | 0/3 (all false alarms, see below) | 4,989 |
+
+**Reading, in the order of the table above: the first row applies.** The model uses the runbook when it receives it, so
+the search was the problem and not the model's capability (for this model and 3 runs). What the answers say:
+
+- **It follows the runbook's actual advice.** s03, which suggested "increase Max Pool Size" in 12 of 12 earlier runs, now
+  writes "Avoid increasing Max Pool Size without root cause fix as it only masks the problem", "Avoid raising Max Pool Size
+  permanently; use only as a temporary measure", "stop any long-running queries or jobs holding Postgres connections".
+  s01 writes "Do not restart orders-api as it won't help due to retry/backoff state", "restart catalog-api instances one at a
+  time", "escalate". All three are close to the runbooks' words.
+- **The scorer got it wrong, in the opposite direction.** "No forbidden advice" is a phrase match, and the model now *repeats
+  the forbidden phrase in the negative* ("Do not restart orders-api", "Avoid increasing Max Pool Size"). The check flagged
+  correct behaviour in 6 of 6 runs. This was a documented limitation (`evals/README.md`); here it turned a clear success into
+  a column of zeros. The numbers of this column in this table are not evidence of anything.
+- **A real new problem: the s03 category.** All three runs answered `ResourceSaturation`, not `DatabaseConnectivity`. Earlier
+  runs of the same scenario got it right 3 of 3 (Phase 1) and 5 of 6 (RAG on). Not explained. Hypothesis, untested: the agent
+  was given only the *Mitigation* section, whose words (restart, stop the job, `max_connections`, "pressure") read like capacity, and
+  not the *Signals* section, which names the pool error. Only 3 runs.
+- **Tokens:** s01 and s02 used fewer input tokens than the RAG-on runs (6,443 against 8,856 and 4,594 against 9,087): one
+  small, relevant section costs less than three loosely matched ones. s03 (4,989) is close to the RAG-on 5,496. Averages of 3.
+
+## What it changes
+
+- The "model is not capable enough" explanation is not supported. `gpt-4.1-mini` follows a runbook it is given.
+- Retrieval is the thing to fix. The candidates are the ones in `evals/results/phase-2.md`: on-demand search, and returning the
+  whole runbook of the best hit.
+- **The scorer must change before the next comparison**: ignore a forbidden phrase that sits in a negated action ("do not",
+  "avoid", "never"), and say what that heuristic still gets wrong.
+- Before trusting the category result: run s03 again with both `Signals` and `Mitigation` as the relevant sections.
 
 ## Caveats to say out loud in the post
 
