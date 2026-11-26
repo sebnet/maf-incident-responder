@@ -5,8 +5,17 @@ namespace IncidentResponder.Evals;
 /// <summary>Objective score of one diagnosis against the scenario's ground truth (evals/README.md, "Scoring").</summary>
 public sealed record Score(bool ServiceCorrect, bool CategoryCorrect, bool MentionsOk, IReadOnlyList<string> MissingMentions)
 {
-    /// <summary>Forbidden terms found in the suggested actions (see <see cref="ScenarioExpectation.MustNotSuggest"/>).</summary>
+    /// <summary>
+    /// Forbidden terms the agent SUGGESTS (see <see cref="ScenarioExpectation.MustNotSuggest"/> and <see cref="AdviceCheck"/>).
+    /// A term it only warns against is not here.
+    /// </summary>
     public IReadOnlyList<string> ForbiddenAdvice { get; init; } = [];
+
+    /// <summary>
+    /// Forbidden terms the agent mentions only to warn against them ("Do not restart orders-api"): what the runbook says,
+    /// so a sign that it was taken on board. Not a failure.
+    /// </summary>
+    public IReadOnlyList<string> WarnedAgainst { get; init; } = [];
 
     /// <summary>
     /// Cited evidence sources with no matching tool call (see <see cref="EvidenceCheck"/>). Empty also when the check
@@ -66,9 +75,9 @@ public static class Scorer
         var text = string.Join('\n', [diagnosis.RootCause, .. diagnosis.Evidence.SelectMany(e => new[] { e.Source, e.Summary })]);
         var missing = expected.MustMention.Where(term => !text.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        // The opposite check, on the suggested actions only: advice the runbooks say not to give.
-        var advice = string.Join('\n', diagnosis.SuggestedActions);
-        var forbidden = (expected.MustNotSuggest ?? []).Where(term => advice.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        // The opposite check, on the suggested actions only: advice the runbooks say not to give. A phrase that the agent
+        // only warns against ("Do not restart orders-api") is not a suggestion of it: see AdviceCheck.
+        var (forbidden, warnedAgainst) = AdviceCheck.Classify(diagnosis.SuggestedActions, expected.MustNotSuggest ?? []);
 
         var unsupported = calls is null ? [] : EvidenceCheck.Unsupported(diagnosis, calls, runbookNames ?? []);
 
@@ -81,6 +90,7 @@ public static class Scorer
         return new Score(serviceCorrect, categoryCorrect, missing.Count == 0, missing)
         {
             ForbiddenAdvice = forbidden,
+            WarnedAgainst = warnedAgainst,
             UnsupportedEvidence = unsupported,
             RetrievalHit = applicable ? missingSections.Count == 0 : null,
             MissingSections = missingSections,
