@@ -22,6 +22,6 @@
     "category": "DatabaseConnectivity",
     "mustMention": ["pool"],
     "mustNotSuggest": ["pool size"],
-    "relevantSections": ["orders-api-postgres-pool-exhausted / Mitigation"]
+    "relevantSections": ["orders-api-postgres-pool-exhausted / Signals", "orders-api-postgres-pool-exhausted / Mitigation"]
   }
 }

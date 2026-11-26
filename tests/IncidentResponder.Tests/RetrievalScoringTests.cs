@@ -119,7 +119,11 @@ public sealed class RetrievalScoringTests : IDisposable
     {
         var scenarios = ScenarioLoader.LoadReady(Path.Combine(RepoInfo.FindRoot(AppContext.BaseDirectory), "evals", "scenarios"));
 
-        Assert.Equal([PoolMitigation], Assert.Single(scenarios, s => s.Id.StartsWith("s03", StringComparison.Ordinal)).Expected.RelevantSections);
+        // s03 names Signals as well as Mitigation: the first oracle run gave only Mitigation and the category came out wrong
+        // in 3 of 3 runs (see docs/notes/oracle-retrieval-experiment.md).
+        Assert.Equal(
+            ["orders-api-postgres-pool-exhausted / Signals", PoolMitigation],
+            Assert.Single(scenarios, s => s.Id.StartsWith("s03", StringComparison.Ordinal)).Expected.RelevantSections);
         Assert.Equal(["orders-api-5xx-from-catalog-api / Mitigation"], Assert.Single(scenarios, s => s.Id.StartsWith("s01", StringComparison.Ordinal)).Expected.RelevantSections);
         Assert.NotEmpty(Assert.Single(scenarios, s => s.Id.StartsWith("s02", StringComparison.Ordinal)).Expected.RelevantSections!);
     }
