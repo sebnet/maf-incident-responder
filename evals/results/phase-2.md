@@ -115,8 +115,12 @@ the answer key. Details: `docs/notes/oracle-retrieval-experiment.md`.
   handling (`AdviceCheck`), the same answers score 3/3 on s01, s02 and s03, and the agent warned against the phrase in 6 of 6
   runs of s01 and s03. The tables above were produced with the old check: their 0/3 and 0/6 on s03 are not changed here,
   because the RAG-on answers really did suggest raising the pool size (the check still flags them).
-- **One real problem:** in all three s03 runs the category was `ResourceSaturation`, not `DatabaseConnectivity` (all
-  correct: s01 3/3, s02 3/3, s03 0/3). Not explained, 3 runs. Untested idea: the *Signals* section is missing.
+- **One real problem, then explained:** with only `Mitigation` given, all three s03 runs answered `ResourceSaturation`, not
+  `DatabaseConnectivity` (all correct: s01 3/3, s02 3/3, s03 0/3). A second oracle run on s03 giving `Signals` and
+  `Mitigation` (`20261127-104117-phase-2-oracle-signals.jsonl`) got `DatabaseConnectivity` in 3 of 3 and all correct 3/3, with
+  the advice following the runbook (warning against raising the pool size, 3/3). So a search that returns the advice section
+  without the section that names the problem can make the diagnosis worse: return a runbook's sections together. 3 runs each.
+  Even with both sections no run names what holds the connections (the export job): that is for incident memory, not runbooks.
 
 ## What to try next (not done)
 

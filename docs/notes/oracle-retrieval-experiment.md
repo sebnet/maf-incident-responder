@@ -128,7 +128,8 @@ the search was the problem and not the model's capability (for this model and 3 
   advice" is 3/3 on s01, 3/3 on s02 (no phrase defined) and 3/3 on s03, and the agent warned against the phrase in 6 of 6 runs
   of s01 and s03.** The same check still flags the three earlier real answers that raised the pool size. The heuristic's
   known limits (a comma does not end a clause; an unknown wording of a negation counts as a suggestion) are in the README.
-- Before trusting the category result: run s03 again with both `Signals` and `Mitigation` as the relevant sections.
+- The category result was checked: with both sections it is `DatabaseConnectivity` in 3 of 3 (second run above). So the
+  retrieval to build returns the **whole runbook** of the best hit (or at least `Signals` with `Mitigation`), not single sections.
 
 ## Caveats to say out loud in the post
 
