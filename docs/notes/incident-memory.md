@@ -80,6 +80,12 @@ merge later.
   instead (a missing file is fine: the first `/confirm` creates it). Saves go through a temporary file and a move.
 - **Index first, then file.** If the embedding call fails, nothing is stored.
 - **Records compare their lists by reference.** A reloaded record is never `==` the original: compare fields.
+- **`Memory:Path` is a file, and that was learned the hard way.** It was first set to an existing folder (`docs\memory`).
+  The CLI started fine, the diagnosis and the `/confirm` went through, and only the save failed (it writes a temporary file
+  next to the path, `docs\memory.tmp`, then moves it over the path, which was a folder). Nothing was saved. Now a folder, a path
+  with no file name, or an invalid character (a stray quote, say) stops the start-up with a message naming the problem. An
+  **empty** file made by hand is an empty memory, but a file with content that is not valid JSON is still an error (it is
+  never overwritten). General lesson: validate configuration where it is read, not where it is first used.
 - **Relative paths resolve from the working directory,** as with the runbooks. Use an absolute `Memory:Path`.
 - **A search is not free.** Each on-demand search embeds the query, and the retrieved text joins the conversation.
 

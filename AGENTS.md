@@ -203,8 +203,10 @@ dotnet user-secrets set "Foundry:Model" "gpt-5.4-mini"
 dotnet run
 
 # Incident memory (optional, Phase 2): /diagnose <service>, then /confirm [what fixed it] saves it to a JSON file; the agent
-# searches it with a tool on later incidents. Use an absolute path (relative ones resolve from the working directory);
-# artifacts/ is git-ignored. The eval runner has no memory on purpose: runs must not learn from each other.
+# searches it with a tool on later incidents. Memory:Path is a FILE (not a folder), and may be missing or empty: the first
+# /confirm creates it. Use an absolute path (relative ones resolve from the working directory); artifacts/ is git-ignored.
+# A folder or a stray quote in the path stops the CLI at start-up with a message. The eval runner has no memory on purpose:
+# runs must not learn from each other.
 dotnet user-secrets set "Foundry:EmbeddingModel" "text-embedding-3-small"
 dotnet user-secrets set "Memory:Path" "C:\path\to\repo\artifacts\memory\incidents.json"
 
