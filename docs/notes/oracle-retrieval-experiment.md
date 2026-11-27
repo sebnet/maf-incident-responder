@@ -117,6 +117,29 @@ the search was the problem and not the model's capability (for this model and 3 
 - **Tokens:** s01 and s02 used fewer input tokens than the RAG-on runs (6,443 against 8,856 and 4,594 against 9,087): one
   small, relevant section costs less than three loosely matched ones. s03 (4,989) is close to the RAG-on 5,496. Averages of 3.
 
+### Second run: s03 with both sections (2026-11-27)
+
+The category problem needed a test, so s03 was run again giving the agent **both** `Signals` and `Mitigation`
+(`evals/runs/20261127-104117-phase-2-oracle-signals.jsonl`, 3 runs, scored with the corrected advice check; `relevantSections`
+of s03 now names both):
+
+| s03 given | Category | All correct | No forbidden advice | Runbook cited | Input tokens (avg) |
+|---|---|---|---|---|---|
+| `Mitigation` only | `ResourceSaturation` in **3 of 3** | 0/3 | 3/3 (warned against in 3) | 3/3 | 4,989 |
+| `Signals` + `Mitigation` | `DatabaseConnectivity` in **3 of 3** | **3/3** | 3/3 (warned against in 3) | 3/3 | 5,428 |
+
+- **Supported: the missing `Signals` section caused the wrong category.** With only the advice section, the model
+  classified a pool problem as resource saturation; with the section that names the pool error it got it right in 3 of 3 runs.
+  Only 3 runs per row, and the two runs differ in nothing else but the text given, so I'd call it a strong hint, not a proof.
+- **A search that returns only the `Mitigation` section can make the diagnosis worse.** That is a reason to return a
+  runbook's sections together, not one by one.
+- **With both sections the whole answer is what the runbook says:** stop the jobs or queries holding connections
+  (`pg_cancel_backend`), restart orders-api if they cannot be stopped, avoid just raising the pool size, check a recent deploy
+  for a leak. About $0.0026 a run.
+- **What it still cannot do:** none of the three runs names *what* holds the connections (the order snapshot export). The
+  runbook only says "a job or a query". That is the gap a past-incident memory is meant to fill, and it is why a memory
+  entry about the export job has a phrase ("snapshot export") that no earlier s03 run (0 of 12) ever produced.
+
 ## What it changes
 
 - The "model is not capable enough" explanation is not supported. `gpt-4.1-mini` follows a runbook it is given.
