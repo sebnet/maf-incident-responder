@@ -25,6 +25,10 @@ namespace IncidentResponder.Evals;
 /// Experiment, see <see cref="OracleMode"/>: with <paramref name="Runbooks"/> set, the agent is given each scenario's
 /// expected sections instead of a search result. Not a valid score for the agent.
 /// </param>
+/// <param name="WholeRunbooks">
+/// With <paramref name="Runbooks"/>: the agent gets every section of each runbook the search touched, not only the
+/// sections it matched (<see cref="RunbookSearch.CreateContextProvider"/>). Ignored in oracle mode.
+/// </param>
 public sealed record EvalContext(
     IChatClient ChatClient,
     ITelemetryQuery Telemetry,
@@ -35,7 +39,8 @@ public sealed record EvalContext(
     string? McpServerPath = null,
     LgtmOptions? Lgtm = null,
     RunbookSearch? Runbooks = null,
-    bool Oracle = false);
+    bool Oracle = false,
+    bool WholeRunbooks = false);
 
 /// <summary>One diagnosis with the real model, for one scenario run.</summary>
 public static class DiagnosisRun
@@ -69,7 +74,7 @@ public static class DiagnosisRun
         var runbookContext = context.Runbooks is null
             ? null
             : oracleSections is null
-                ? context.Runbooks.CreateContextProvider(loggerFactory: context.LoggerFactory, onSearch: record)
+                ? context.Runbooks.CreateContextProvider(loggerFactory: context.LoggerFactory, onSearch: record, wholeRunbooks: context.WholeRunbooks)
                 : context.Runbooks.CreateOracleContextProvider(oracleSections, context.LoggerFactory, record);
 
         if (string.IsNullOrWhiteSpace(context.McpServerPath))

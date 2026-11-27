@@ -97,8 +97,13 @@ public sealed partial class RunbookSearch : IDisposable
     /// Called with the hits of every search, right after it. The eval runner uses it to record which sections each
     /// run was given, so retrieval can be scored apart from the answer.
     /// </param>
+    /// <param name="wholeRunbooks">
+    /// Give the model every section of each runbook the search touched, instead of only the sections it matched. The
+    /// oracle runs showed that a section handed over without its neighbours misleads: s03 got the advice (Mitigation)
+    /// without the section that names the problem (Signals), or the other way round. Costs more input tokens.
+    /// </param>
     public TextSearchProvider CreateContextProvider(
-        int top = 3, ILoggerFactory? loggerFactory = null, Action<IReadOnlyList<RunbookHit>>? onSearch = null)
+        int top = 3, ILoggerFactory? loggerFactory = null, Action<IReadOnlyList<RunbookHit>>? onSearch = null, bool wholeRunbooks = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(top, 1);
         var logger = loggerFactory?.CreateLogger<RunbookSearch>();
@@ -106,6 +111,11 @@ public sealed partial class RunbookSearch : IDisposable
             async (text, cancellationToken) =>
             {
                 var hits = await SearchAsync(text, top, cancellationToken).ConfigureAwait(false);
+                if (wholeRunbooks)
+                {
+                    hits = ExpandToWholeRunbooks(hits);
+                }
+
                 onSearch?.Invoke(hits);
                 if (logger is not null && logger.IsEnabled(LogLevel.Information))
                 {
@@ -170,6 +180,22 @@ public sealed partial class RunbookSearch : IDisposable
             Text = h.Text,
             RawRepresentation = h,
         });
+
+    /// <summary>
+    /// Every section of every runbook that appears in <paramref name="hits"/>: runbooks in the order of their best hit, the
+    /// sections of each in document order. A section that was a hit keeps its score, the others have none.
+    /// </summary>
+    public IReadOnlyList<RunbookHit> ExpandToWholeRunbooks(IReadOnlyList<RunbookHit> hits)
+    {
+        ArgumentNullException.ThrowIfNull(hits);
+        return
+        [
+            .. hits.Select(h => h.RunbookName).Distinct(StringComparer.Ordinal).SelectMany(name =>
+                _chunks.Where(c => c.RunbookName == name).Select(c =>
+                    new RunbookHit(c.RunbookName, c.Section, c.Text,
+                        hits.FirstOrDefault(h => h.RunbookName == c.RunbookName && h.Section == c.Section)?.Score))),
+        ];
+    }
 
     /// <summary>The <paramref name="top"/> sections closest in meaning to <paramref name="query"/>, best first.</summary>
     public async Task<IReadOnlyList<RunbookHit>> SearchAsync(string query, int top, CancellationToken cancellationToken = default)

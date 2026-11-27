@@ -93,6 +93,41 @@ public sealed class RunbookSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task ExpandToWholeRunbooks_adds_the_sections_the_search_did_not_match_and_keeps_the_scores_of_the_ones_it_did()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_directory, "orders-api-high-latency.md"), LatencyRunbook, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "orders-api-postgres-pool.md"), PoolRunbook, TestContext.Current.CancellationToken);
+        using var search = await RunbookSearch.LoadAsync(new HashingEmbeddingGenerator(), _directory, TestContext.Current.CancellationToken);
+        var matched = new RunbookHit("orders-api-postgres-pool", "Signals", "text", 0.9);
+
+        var whole = search.ExpandToWholeRunbooks([matched]);
+
+        Assert.Equal(["Signals", "Mitigation"], whole.Select(h => h.Section));
+        Assert.All(whole, h => Assert.Equal("orders-api-postgres-pool", h.RunbookName));
+        Assert.Equal(0.9, whole.Single(h => h.Section == "Signals").Score);
+        Assert.Null(whole.Single(h => h.Section == "Mitigation").Score);
+    }
+
+    [Fact]
+    public async Task ExpandToWholeRunbooks_lists_each_runbook_once_in_the_order_of_its_best_hit()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_directory, "orders-api-high-latency.md"), LatencyRunbook, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "orders-api-postgres-pool.md"), PoolRunbook, TestContext.Current.CancellationToken);
+        using var search = await RunbookSearch.LoadAsync(new HashingEmbeddingGenerator(), _directory, TestContext.Current.CancellationToken);
+
+        var whole = search.ExpandToWholeRunbooks(
+        [
+            new("orders-api-high-latency", "Signals", "t", 0.9),
+            new("orders-api-postgres-pool", "Signals", "t", 0.8),
+            new("orders-api-high-latency", "Mitigation", "t", 0.7),
+        ]);
+
+        Assert.Equal(["orders-api-high-latency", "orders-api-postgres-pool"], whole.Select(h => h.RunbookName).Distinct());
+        Assert.Equal(5, whole.Count); // latency: Overview, Signals, Mitigation; pool: Signals, Mitigation
+        Assert.Empty(search.ExpandToWholeRunbooks([]));
+    }
+
+    [Fact]
     public async Task Search_with_a_blank_query_returns_nothing_without_calling_the_embedding_model()
     {
         await File.WriteAllTextAsync(Path.Combine(_directory, "r.md"), LatencyRunbook, TestContext.Current.CancellationToken);

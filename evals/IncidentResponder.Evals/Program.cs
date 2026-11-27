@@ -175,6 +175,13 @@ if (oracle)
     }
 }
 
+var wholeRunbooks = evals.GetValue("WholeRunbooks", false);
+if (wholeRunbooks && runbooks is null)
+{
+    Console.Error.WriteLine("Evals:WholeRunbooks needs Evals:RunbooksPath (there is no search to widen).");
+    return 1;
+}
+
 var context = new EvalContext(
     ChatClientFactory.CreateFoundry(new Uri(endpoint), model),
     new LgtmTelemetryQuery(http, lgtm),
@@ -185,7 +192,8 @@ var context = new EvalContext(
     mcpServerPath,
     lgtm,
     runbooks,
-    oracle);
+    oracle,
+    wholeRunbooks);
 var runner = new EvalRunner(context, new LabControl(http, labServices), settings, Console.Out);
 
 var runsDir = Path.Combine(repoRoot, "evals", "runs");
@@ -198,7 +206,7 @@ Console.WriteLine($"""
       model {model} (estimated price {(prices.ContainsKey(model) ? "configured" : "NOT configured: cost will be unknown")})
       commit {settings.Commit}, MAF {settings.MafVersion}
       tools: {(mcpServerPath is null ? "in-process" : $"MCP server per run ({mcpServerPath})")}
-      runbooks: {(runbooks is null ? "off" : $"{runbooks.SectionCount} sections from {runbooksPath}")}
+      runbooks: {(runbooks is null ? "off" : $"{runbooks.SectionCount} sections from {runbooksPath}{(wholeRunbooks ? ", whole runbooks" : string.Empty)}")}
       ~{perRun * scenarios.Count * settings.Repetitions:0} min (settle {settle.TotalMinutes} min + warmup + diagnosis, per run)
       runs → {runsFile}
     Ctrl+C stops after clearing the active fault.

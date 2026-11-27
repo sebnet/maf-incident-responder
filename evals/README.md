@@ -54,6 +54,10 @@ their descriptions and the scoring are the same. Rebuilding the server while an 
 agent is given the three runbook sections closest to the alert, and the runner records which ones (`retrieved`). Use a
 different `Evals:Phase` for RAG on and off (e.g. `phase-2-baseline`, `phase-2-rag`).
 
+**Whole runbooks (Phase 2).** `--Evals:WholeRunbooks true` (with `RunbooksPath`) gives the agent every section of each
+runbook the search touched, not only the matched sections. The oracle runs showed that a section handed over without its
+neighbours can mislead. Costs more input tokens. Use its own `Evals:Phase` (e.g. `phase-2-whole`).
+
 **Oracle experiment (not a valid score).** `--Evals:Oracle true` skips the search and gives the agent each scenario's
 `expected.relevantSections` instead, so retrieval is perfect by construction. It answers one question: *when the right
 section is in the prompt, does the model follow it?* If it still doesn't, the limit is the model or the prompt, not the
