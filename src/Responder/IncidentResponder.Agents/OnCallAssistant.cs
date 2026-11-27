@@ -54,8 +54,9 @@ public static class OnCallAssistant
     public const string MemoryInstructions =
         """
 
-        Past incidents: you can search the team's confirmed earlier incidents with the search_past_incidents tool.
-        Search with the symptoms you found in the logs and metrics (error messages, which metric moved), not with the alert text.
+        Past incidents: the team keeps its confirmed earlier incidents, and the search_past_incidents tool searches them.
+        Extra step of the investigation: once you have the main symptoms from the logs and metrics, and before you answer,
+        call search_past_incidents once with those symptoms (error messages, which metric moved), not with the alert text.
         A result is a hint from an earlier incident, not evidence about this one: check with the tools that the symptoms match
         before you suggest the same fix, and say when they do not. If one helps, cite it as an evidence item with source
         "incident:<id>". If none fits, ignore them.
