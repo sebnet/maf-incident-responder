@@ -135,6 +135,68 @@ public sealed class IncidentMemoryTests : IDisposable
         Assert.Equal("{ this is not a list", await File.ReadAllTextAsync(FilePath, Ct)); // not replaced by an empty memory
     }
 
+    // ---------- A path that cannot work is refused at start-up, not at the first save ----------
+
+    [Fact]
+    public async Task A_path_that_is_an_existing_folder_is_refused_with_a_message_that_says_to_use_a_file()
+    {
+        // What happened: Memory:Path pointed at ...\docs\memory, a folder. The first save failed, after a whole diagnosis.
+        Directory.CreateDirectory(Path.Combine(_directory, "memory"));
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(
+            () => IncidentMemory.LoadAsync(new HashingEmbeddingGenerator(), Path.Combine(_directory, "memory"), Ct));
+
+        Assert.Contains("must be a file", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("incidents.json", ex.Message, StringComparison.Ordinal); // the example
+    }
+
+    [Fact]
+    public async Task A_path_that_ends_with_a_separator_has_no_file_name_and_is_refused()
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => IncidentMemory.LoadAsync(new HashingEmbeddingGenerator(), _directory + Path.DirectorySeparatorChar, Ct));
+    }
+
+    [Fact]
+    public async Task A_path_with_an_invalid_character_names_the_character_and_where_it_is()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(
+            () => IncidentMemory.LoadAsync(new HashingEmbeddingGenerator(), Path.Combine(_directory, "inc\0.json"), Ct));
+
+        Assert.Contains("U+0000", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_stray_quote_at_the_end_of_the_path_is_found_on_windows()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A double quote is only invalid in a file name on Windows.");
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(
+            () => IncidentMemory.LoadAsync(new HashingEmbeddingGenerator(), Path.Combine(_directory, "memory.tmp\""), Ct));
+
+        Assert.Contains("stray quote", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("U+0022", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   \n  ")]
+    public async Task An_empty_file_made_by_hand_is_an_empty_memory_and_the_first_save_makes_it_valid(string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, content, Ct);
+        var embeddings = new HashingEmbeddingGenerator();
+
+        using (var memory = await IncidentMemory.LoadAsync(embeddings, FilePath, Ct))
+        {
+            Assert.Empty(memory.Records);
+            await memory.AddAsync(Pool(), Ct);
+        }
+
+        using var reloaded = await IncidentMemory.LoadAsync(embeddings, FilePath, Ct);
+        Assert.Equal("inc-1", Assert.Single(reloaded.Records).Id);
+    }
+
     [Fact]
     public async Task The_same_id_twice_is_refused()
     {

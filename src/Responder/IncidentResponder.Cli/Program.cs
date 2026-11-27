@@ -120,7 +120,16 @@ if (!string.IsNullOrWhiteSpace(memoryPath))
 {
     // Unlike the runbooks folder, the file may not exist yet: the first /confirm creates it.
     memoryPath = Path.GetFullPath(memoryPath);
-    memory = await IncidentMemory.LoadAsync(embeddings!, memoryPath);
+    try
+    {
+        memory = await IncidentMemory.LoadAsync(embeddings!, memoryPath);
+    }
+    catch (InvalidDataException ex)
+    {
+        // A path that is not a file, or a file that is not valid: say so now, not at the first /confirm.
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
 }
 
 using var embeddingsLease = embeddings; // null is fine; taken after the blocks so it holds the real generator

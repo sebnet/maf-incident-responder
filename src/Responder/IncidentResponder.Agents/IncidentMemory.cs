@@ -60,14 +60,19 @@ public sealed partial class IncidentMemory : IDisposable
     public IReadOnlyList<IncidentRecord> Records => _records;
 
     /// <summary>
-    /// Reads <paramref name="path"/> and indexes its records. A file that does not exist yet is an empty memory (the first
-    /// run), but one that exists and cannot be read is an error: silently starting empty would then overwrite it.
+    /// Reads <paramref name="path"/> and indexes its records. A file that does not exist yet, or is empty, is an empty memory
+    /// (the first run, or a file created by hand), but one that has content and cannot be read is an error: silently starting
+    /// empty would then overwrite it. A path that cannot be a file (a folder, or a name with an invalid character such as a
+    /// stray quote) is an error too, and it is raised here, at start-up: without this check the first sign was a failed save
+    /// after a whole diagnosis had been confirmed.
     /// </summary>
+    /// <exception cref="InvalidDataException">The path is not usable as a file, or the file exists but is not valid.</exception>
     public static async Task<IncidentMemory> LoadAsync(
         IEmbeddingGenerator<string, Embedding<float>> embeddings, string path, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(embeddings);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        EnsureUsableAsFile(path);
 
         List<IncidentRecord> records = [];
         if (File.Exists(path))
@@ -75,7 +80,7 @@ public sealed partial class IncidentMemory : IDisposable
             try
             {
                 var text = await File.ReadAllTextAsync(path, cancellationToken);
-                records = JsonSerializer.Deserialize<List<IncidentRecord>>(text, Json) ?? [];
+                records = string.IsNullOrWhiteSpace(text) ? [] : JsonSerializer.Deserialize<List<IncidentRecord>>(text, Json) ?? [];
             }
             catch (JsonException ex)
             {
@@ -202,6 +207,38 @@ public sealed partial class IncidentMemory : IDisposable
     {
         _collection.Dispose();
         _writeLock.Dispose();
+    }
+
+    private static void EnsureUsableAsFile(string path)
+    {
+        const string Example = @"for example C:\path\to\repo\artifacts\memory\incidents.json";
+
+        var invalid = path.IndexOfAny(Path.GetInvalidPathChars());
+        var name = Path.GetFileName(path);
+        if (invalid < 0)
+        {
+            // The file name is the tail of the path, so a bad character in it is at (path length - name length + its index).
+            var inName = name.IndexOfAny(Path.GetInvalidFileNameChars());
+            if (inName >= 0)
+            {
+                invalid = path.Length - name.Length + inName;
+            }
+        }
+
+        if (invalid >= 0)
+        {
+            var c = path[invalid];
+            throw new InvalidDataException(
+                $"Memory:Path has a character a file name cannot contain: '{c}' (U+{(int)c:X4}) at position {invalid} of [{path}]. " +
+                $"Check for a stray quote or a copy-paste slip. It must be a file, {Example}.");
+        }
+
+        if (name.Length == 0 || Directory.Exists(path))
+        {
+            throw new InvalidDataException(
+                $"Memory:Path must be a file, not a folder: [{path}]. Use a file inside it, {Example} (it may be missing or empty: " +
+                "the first /confirm creates it).");
+        }
     }
 
     /// <summary>The text that is embedded: what was seen and what it was. The fix is included: a later query may describe it.</summary>
