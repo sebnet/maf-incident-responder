@@ -1,0 +1,44 @@
+[
+  {
+    "id": "inc-20260902-1640-3a58",
+    "confirmedAt": "2026-09-02T17:10:00+00:00",
+    "service": "catalog-api",
+    "category": "ApplicationError",
+    "rootCause": "catalog-api returned HTTP 500 on item lookups after a bad catalog import left invalid prices in the index; orders-api then failed every order that read an affected item.",
+    "fix": "Rolled back the catalog import and rebuilt the index; errors stopped within a minute.",
+    "symptoms": [
+      "logs:orders-api: orders-api returns HTTP 500 on /orders; outgoing calls to catalog-api GET /items/{id} fail and retries are exhausted.",
+      "logs:catalog-api: unhandled exception on /items/{id}: cannot read the item price, the value is not a valid decimal (catalog index corrupted).",
+      "trace: POST /orders -> GET /items/{id} on catalog-api fails with HTTP 500; the failing span is in catalog-api, not orders-api."
+    ],
+    "signals": []
+  },
+  {
+    "id": "inc-20260921-1105-b4d9",
+    "confirmedAt": "2026-09-21T11:40:00+00:00",
+    "service": "orders-api",
+    "category": "DatabaseConnectivity",
+    "rootCause": "orders-api returned HTTP 500 on /orders because a long-running report query held database connections and exhausted the Postgres connection pool.",
+    "fix": "Killed the report query and moved the reports to the read replica.",
+    "symptoms": [
+      "logs:orders-api: error rate above 5% on /orders, HTTP 500 responses, unhandled exceptions while executing the request.",
+      "metrics:orders-api: error rate stayed above 5% for several minutes; p95 latency rose at the same time.",
+      "trace: POST /orders fails with HTTP 500 after waiting on the database."
+    ],
+    "signals": []
+  },
+  {
+    "id": "inc-20261009-0212-7c1e",
+    "confirmedAt": "2026-10-09T02:40:00+00:00",
+    "service": "orders-api",
+    "category": "DatabaseConnectivity",
+    "rootCause": "orders-api could not get Postgres connections: the nightly catalog export job held every pooled connection, so requests waited for a free one and failed with the pool exhausted error.",
+    "fix": "Stopped the export job and gave it its own connection string with a limit of 4 connections; errors stopped within two minutes. Raising Max Pool Size only delayed the failure.",
+    "symptoms": [
+      "logs:orders-api: Npgsql error 'The connection pool has been exhausted' on POST /orders; each failing request waited about 5 seconds for a connection.",
+      "metrics:orders-api: error rate above 5% and p95 latency near 5 seconds, both starting in the same minute.",
+      "trace: POST /orders spends its time in the database call and ends in HTTP 500; the calls to catalog-api are fast."
+    ],
+    "signals": []
+  }
+]

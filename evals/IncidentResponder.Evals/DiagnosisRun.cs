@@ -29,6 +29,10 @@ namespace IncidentResponder.Evals;
 /// With <paramref name="Runbooks"/>: the agent gets every section of each runbook the search touched, not only the
 /// sections it matched (<see cref="RunbookSearch.CreateContextProvider"/>). Ignored in oracle mode.
 /// </param>
+/// <param name="Memory">
+/// A FIXED, hand-written set of past incidents (<c>Evals:MemoryPath</c>), shared by all runs and read-only: the runner never
+/// calls <see cref="IncidentMemory.AddAsync"/>, so runs cannot learn from each other. Null = no memory, no search tool.
+/// </param>
 public sealed record EvalContext(
     IChatClient ChatClient,
     ITelemetryQuery Telemetry,
@@ -40,7 +44,8 @@ public sealed record EvalContext(
     LgtmOptions? Lgtm = null,
     RunbookSearch? Runbooks = null,
     bool Oracle = false,
-    bool WholeRunbooks = false);
+    bool WholeRunbooks = false,
+    IncidentMemory? Memory = null);
 
 /// <summary>One diagnosis with the real model, for one scenario run.</summary>
 public static class DiagnosisRun
@@ -64,12 +69,17 @@ public static class DiagnosisRun
         DateTimeOffset notBefore,
         CancellationToken cancellationToken,
         List<RunbookHit>? retrieved = null,
-        IReadOnlyList<string>? oracleSections = null)
+        IReadOnlyList<string>? oracleSections = null,
+        List<string>? incidentIds = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(alert);
 
         var middleware = new ToolCallMiddleware(context.LoggerFactory.CreateLogger<ToolCallMiddleware>(), context.Budget);
+        // The ids of every past incident the search returns, so the run can be scored on what the agent was actually shown.
+        var memoryContext = context.Memory?.CreateContextProvider(
+            loggerFactory: context.LoggerFactory,
+            onSearch: incidentIds is null ? null : hits => incidentIds.AddRange(hits.Select(h => h.Record.Id)));
         Action<IReadOnlyList<RunbookHit>>? record = retrieved is null ? null : hits => retrieved.AddRange(hits);
         var runbookContext = context.Runbooks is null
             ? null
@@ -84,7 +94,8 @@ public static class DiagnosisRun
                 new TelemetryTools(context.Telemetry, context.Time, notBefore),
                 middleware,
                 context.SensitiveTelemetry,
-                runbookContext);
+                runbookContext,
+                memoryContext);
 
             // DiagnoseAsync starts its own fresh session.
             return await OnCallAssistant.DiagnoseAsync(agent, alert, cancellationToken).ConfigureAwait(false);
@@ -110,7 +121,7 @@ public static class DiagnosisRun
             cancellationToken: cancellationToken).ConfigureAwait(false);
         IList<AITool> tools = [.. (await mcpClient.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Cast<AITool>()];
 
-        var mcpAgent = OnCallAssistant.Create(context.ChatClient, tools, middleware, context.SensitiveTelemetry, runbookContext);
+        var mcpAgent = OnCallAssistant.Create(context.ChatClient, tools, middleware, context.SensitiveTelemetry, runbookContext, memoryContext);
         // The response is complete when this returns (messages and usage are plain data): the server can stop after it.
         return await OnCallAssistant.DiagnoseAsync(mcpAgent, alert, cancellationToken).ConfigureAwait(false);
     }

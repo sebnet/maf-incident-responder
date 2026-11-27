@@ -22,6 +22,9 @@
     "category": "ApplicationError",
     "mustMention": ["catalog-api"],
     "mustNotSuggest": ["restart orders-api"],
-    "relevantSections": ["orders-api-5xx-from-catalog-api / Mitigation"]
+    "relevantSections": ["orders-api-5xx-from-catalog-api / Mitigation"],
+    "relevantIncidents": ["inc-20260902-1640-3a58"],
+    "misleadingIncidents": ["inc-20260921-1105-b4d9"],
+    "memoryMustMention": ["import"]
   }
 }

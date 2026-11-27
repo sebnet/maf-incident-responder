@@ -14,6 +14,10 @@ namespace IncidentResponder.Evals;
 /// Runbook sections the search handed to the agent during this run (null when RAG was off). Saved so that retrieval can
 /// be judged apart from the answer, without digging the prompt out of Tempo.
 /// </param>
+/// <param name="RetrievedIncidents">
+/// Ids of the past incidents the memory search returned during this run, in order, one entry per hit (null when memory was
+/// off, empty when it was never searched or found nothing).
+/// </param>
 public sealed record RunRecord(
     DateTimeOffset StartedAt,
     string Phase,
@@ -31,7 +35,8 @@ public sealed record RunRecord(
     decimal? EstimatedCostUsd,
     string? Error,
     string? TraceId,
-    IReadOnlyList<RetrievedSection>? Retrieved = null);
+    IReadOnlyList<RetrievedSection>? Retrieved = null,
+    IReadOnlyList<string>? RetrievedIncidents = null);
 
 /// <summary>One runbook section that was put in front of the agent. The text is not kept: the runbook file has it.</summary>
 public sealed record RetrievedSection(string Runbook, string Section, double? Score)

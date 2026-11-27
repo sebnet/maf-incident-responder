@@ -36,12 +36,28 @@ public sealed record ScenarioAlert(string Service, string Signal, string Descrip
 /// A plain case-insensitive match: it also flags "do not raise the pool size", so a flagged run's actions are
 /// worth reading before blaming the model.
 /// </param>
+/// <param name="RelevantIncidents">
+/// Optional. Ids of past incidents (in the fixed set given with <c>Evals:MemoryPath</c>) that a good memory search must
+/// return for this scenario: the same incident, seen before. Written by a human. Judges the memory search apart from the answer.
+/// </param>
+/// <param name="MisleadingIncidents">
+/// Optional. Ids of past incidents that look like this one but have another cause. An answer that cites one is a sign memory
+/// misled the agent. Written by a human.
+/// </param>
+/// <param name="MemoryMustMention">
+/// Optional. Terms the agent can only know from the relevant past incident (the telemetry does not say them, e.g. the name of
+/// the job that held the connections). Checked in the root cause and the evidence, like <paramref name="MustMention"/>, but
+/// scored apart from it: it tells memory from no memory.
+/// </param>
 public sealed record ScenarioExpectation(
     string RootCauseService,
     RootCauseCategory Category,
     IReadOnlyList<string> MustMention,
     IReadOnlyList<string>? MustNotSuggest = null,
-    IReadOnlyList<string>? RelevantSections = null);
+    IReadOnlyList<string>? RelevantSections = null,
+    IReadOnlyList<string>? RelevantIncidents = null,
+    IReadOnlyList<string>? MisleadingIncidents = null,
+    IReadOnlyList<string>? MemoryMustMention = null);
 
 public static class ScenarioLoader
 {

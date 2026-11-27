@@ -55,17 +55,23 @@ public static class EvidenceCheck
     /// <c>runbook:&lt;name&gt;</c> → that runbook exists (<paramref name="runbookNames"/> is empty when RAG is off, so any
     /// runbook citation then fails). Any other form is reported too: this agent has no other source of evidence.
     /// </summary>
+    /// <param name="incidentIds">
+    /// Ids of the past incidents the memory search returned during the run: <c>incident:&lt;id&gt;</c> is supported when the
+    /// id is one of them. Null or empty when memory is off, so any incident citation then fails.
+    /// </param>
     public static IReadOnlyList<string> Unsupported(
-        Diagnosis diagnosis, IReadOnlyList<ToolCallInfo> calls, IReadOnlyCollection<string> runbookNames)
+        Diagnosis diagnosis, IReadOnlyList<ToolCallInfo> calls, IReadOnlyCollection<string> runbookNames,
+        IReadOnlyCollection<string>? incidentIds = null)
     {
         ArgumentNullException.ThrowIfNull(diagnosis);
         ArgumentNullException.ThrowIfNull(calls);
         ArgumentNullException.ThrowIfNull(runbookNames);
 
-        return [.. diagnosis.Evidence.Select(e => e.Source).Where(source => !IsSupported(source, calls, runbookNames))];
+        return [.. diagnosis.Evidence.Select(e => e.Source).Where(source => !IsSupported(source, calls, runbookNames, incidentIds ?? []))];
     }
 
-    private static bool IsSupported(string source, IReadOnlyList<ToolCallInfo> calls, IReadOnlyCollection<string> runbookNames)
+    private static bool IsSupported(
+        string source, IReadOnlyList<ToolCallInfo> calls, IReadOnlyCollection<string> runbookNames, IReadOnlyCollection<string> incidentIds)
     {
         var colon = source.IndexOf(':', StringComparison.Ordinal);
         if (colon < 0)
@@ -91,6 +97,8 @@ public static class EvidenceCheck
             // the same runbook, so the extension is not held against it.
             "runbook" => runbookNames.Contains(
                 target.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? target[..^3] : target, StringComparer.OrdinalIgnoreCase),
+            // Only an incident the search actually returned in this run: citing one by a remembered id is an invented source.
+            "incident" => incidentIds.Contains(target, StringComparer.OrdinalIgnoreCase),
             _ => false,
         };
     }

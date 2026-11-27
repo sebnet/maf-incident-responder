@@ -126,6 +126,30 @@ else
     runbooksPath = null;
 }
 
+// Optional: a FIXED set of past incidents as the agent's memory (Phase 2). A hand-written file, loaded read-only: the runner
+// never saves to it, so runs cannot learn from each other. Checked now for the same reason as the runbooks: a wrong path
+// must not turn into "memory off" (or an empty memory) in a run labelled as a memory run.
+var memoryPath = evals["MemoryPath"];
+if (!string.IsNullOrWhiteSpace(memoryPath))
+{
+    memoryPath = Path.GetFullPath(memoryPath);
+    if (!File.Exists(memoryPath))
+    {
+        Console.Error.WriteLine($"Evals:MemoryPath does not exist: {memoryPath}. It is the fixed set of past incidents (evals/memory/past-incidents.json).");
+        return 1;
+    }
+
+    if (string.IsNullOrWhiteSpace(config["Foundry:EmbeddingModel"]))
+    {
+        Console.Error.WriteLine("Evals:MemoryPath is set but Foundry:EmbeddingModel is not (the deployment name, e.g. text-embedding-3-small).");
+        return 1;
+    }
+}
+else
+{
+    memoryPath = null;
+}
+
 // Oracle experiment (OracleMode): the agent is given the scenarios' expected sections instead of a search, to tell
 // whether bad answers come from the search or from the model. Checked now, before the first 5-minute settle.
 var oracle = evals.GetValue("Oracle", false);
@@ -154,9 +178,40 @@ using var host = builder.Build();
 using var http = new HttpClient();
 
 // The generator also embeds each run's query, so it lives until the program ends.
-using var embeddings = runbooksPath is null ? null : ChatClientFactory.CreateFoundryEmbeddings(new Uri(endpoint), config["Foundry:EmbeddingModel"]!);
+using var embeddings = runbooksPath is null && memoryPath is null ? null : ChatClientFactory.CreateFoundryEmbeddings(new Uri(endpoint), config["Foundry:EmbeddingModel"]!);
 runbooks = runbooksPath is null ? null : await RunbookSearch.LoadAsync(embeddings!, runbooksPath);
 using var runbooksLease = runbooks;
+
+IncidentMemory? memory = null;
+if (memoryPath is not null)
+{
+    try
+    {
+        memory = await IncidentMemory.LoadAsync(embeddings!, memoryPath);
+    }
+    catch (InvalidDataException ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+
+    // An empty set, or a scenario naming an incident that is not in it, would silently score a memory that cannot help.
+    var knownIds = memory.Records.Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    var unknownIds = scenarios
+        .SelectMany(s => (s.Expected.RelevantIncidents ?? []).Concat(s.Expected.MisleadingIncidents ?? []))
+        .Where(id => !knownIds.Contains(id))
+        .Distinct()
+        .ToList();
+    if (knownIds.Count == 0 || unknownIds.Count > 0)
+    {
+        Console.Error.WriteLine(knownIds.Count == 0
+            ? $"Evals:MemoryPath has no incidents: {memoryPath}."
+            : $"Scenarios name incidents that are not in {memoryPath}: {string.Join(", ", unknownIds)}.");
+        return 1;
+    }
+}
+
+using var memoryLease = memory;
 
 if (oracle)
 {
@@ -193,7 +248,8 @@ var context = new EvalContext(
     lgtm,
     runbooks,
     oracle,
-    wholeRunbooks);
+    wholeRunbooks,
+    memory);
 var runner = new EvalRunner(context, new LabControl(http, labServices), settings, Console.Out);
 
 var runsDir = Path.Combine(repoRoot, "evals", "runs");
@@ -207,6 +263,7 @@ Console.WriteLine($"""
       commit {settings.Commit}, MAF {settings.MafVersion}
       tools: {(mcpServerPath is null ? "in-process" : $"MCP server per run ({mcpServerPath})")}
       runbooks: {(runbooks is null ? "off" : $"{runbooks.SectionCount} sections from {runbooksPath}{(wholeRunbooks ? ", whole runbooks" : string.Empty)}")}
+      memory: {(memory is null ? "off" : $"{memory.Records.Count} fixed past incidents from {memoryPath} (read-only)")}
       ~{perRun * scenarios.Count * settings.Repetitions:0} min (settle {settle.TotalMinutes} min + warmup + diagnosis, per run)
       runs → {runsFile}
     Ctrl+C stops after clearing the active fault.

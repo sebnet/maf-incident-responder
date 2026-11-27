@@ -93,16 +93,18 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
             string? error = null;
             // Filled by the search during the run, so it is still there when the run fails afterwards. Null = RAG off.
             List<RunbookHit>? hits = context.Runbooks is null ? null : [];
+            // Same for the past incidents the memory search returned. Null = memory off.
+            List<string>? incidentIds = context.Memory is null ? null : [];
             try
             {
                 // Oracle experiment: hand the agent the scenario's expected sections instead of searching (OracleMode).
                 IReadOnlyList<string>? oracleSections = context.Oracle
                     ? scenario.Expected.RelevantSections ?? throw new InvalidOperationException($"Oracle mode needs expected.relevantSections in {scenario.Id}.")
                     : null;
-                AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken, hits, oracleSections).ConfigureAwait(false);
+                AgentResponse<Diagnosis> response = await DiagnosisRun.RunAsync(context, alert, notBefore, cancellationToken, hits, oracleSections, incidentIds).ConfigureAwait(false);
                 metrics = RunMetrics.From(response); // before Result: a run whose answer doesn't parse still has its numbers
                 diagnosis = response.Result;
-                score = Scorer.Score(scenario.Expected, diagnosis, ToolCallInfo.From(response), context.Runbooks?.RunbookNames ?? [], ToSections(hits));
+                score = Scorer.Score(scenario.Expected, diagnosis, ToolCallInfo.From(response), context.Runbooks?.RunbookNames ?? [], ToSections(hits), incidentIds);
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or NotImplementedException))
             {
@@ -113,7 +115,7 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
             var latency = Stopwatch.GetElapsedTime(started).TotalSeconds;
             var cost = metrics is null ? null : CostEstimator.Estimate(settings.Prices.GetValueOrDefault(settings.Model), metrics);
             return new RunRecord(startedAt, settings.Phase, scenario.Id, repetition, settings.Model, settings.Commit, settings.MafVersion,
-                injectedAt, notBefore, latency, diagnosis, score, metrics, cost, error, span?.TraceId.ToHexString(), ToSections(hits));
+                injectedAt, notBefore, latency, diagnosis, score, metrics, cost, error, span?.TraceId.ToHexString(), ToSections(hits), incidentIds);
         }
         finally
         {
@@ -141,7 +143,23 @@ public sealed class EvalRunner(EvalContext context, LabControl lab, EvalSettings
                $"{m.RoundTrips} round trips, {m.ToolCalls} tools, {m.InputTokens?.ToString(CultureInfo.InvariantCulture) ?? "?"} in / " +
                $"{m.OutputTokens?.ToString(CultureInfo.InvariantCulture) ?? "?"} out tokens, {cost} | {record.LatencySeconds:0.0} s" +
                RetrievalSuffix(record) +
+               MemorySuffix(record) +
                TraceSuffix(record);
+    }
+
+    /// <summary>With memory on: whether the agent searched it, what came back and whether the answer cites it, visible while the eval runs.</summary>
+    private static string MemorySuffix(RunRecord record)
+    {
+        if (record.RetrievedIncidents is null || record.Score is not { } s)
+        {
+            return string.Empty;
+        }
+
+        var found = record.RetrievedIncidents.Count == 0 ? "nothing" : string.Join(", ", record.RetrievedIncidents.Distinct());
+        var cited = s.MemoryCited == true ? "cited" : "not cited";
+        var terms = s.MemoryTermsOk switch { true => ", terms ok", false => ", terms MISSING", null => string.Empty };
+        var misled = s.CitedMisleading == true ? ", MISLEADING one cited" : string.Empty;
+        return $" | memory: searched {s.MemorySearches}x, returned {found}, {cited}{terms}{misled}";
     }
 
     /// <summary>With RAG on: what the search returned and whether it found the expected sections, so it is visible while the eval runs.</summary>
