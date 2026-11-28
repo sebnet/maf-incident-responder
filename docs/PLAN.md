@@ -117,14 +117,16 @@ Tasks
 - [x] RAG over `docs/runbooks/` (start simple: in-memory vector store; note the trade-offs).
       *(Works, and the model cites a fitting runbook in 8 of 18 runs, but the search returns the wrong sections for
       s01 and never the Mitigation sections: see `evals/results/phase-2.md`.)*
-- [ ] Incident memory: when a diagnosis is confirmed, store a short summary; on new incidents, surface similar
+- [x] Incident memory: when a diagnosis is confirmed, store a short summary; on new incidents, surface similar
       past ones as additional context.
-      *(Built: `IncidentMemory` + `/confirm`, `/reject`, `/memory` in the CLI, the model searches it with a tool; see
-      `docs/notes/incident-memory.md`. Not evaluated: it needs a fixed set of past incidents in the eval runner, with a
-      helpful and a misleading entry. The eval runner has no memory on purpose.)*
-- [ ] Evals: compare with Phase 1 (does the runbook help? does memory help or bias?).
-      *(RAG part done, partial: `evals/results/phase-2.md`. Memory built but not evaluated. Next experiments: the oracle
-      run, on-demand search for the runbooks, whole-runbook retrieval; then re-run with `retrieval_hit`.)*
+      *(`IncidentMemory` + `/confirm`, `/reject`, `/memory` in the CLI, the model searches it with a tool, made an explicit
+      step of the prompt (without that it never called it); see `docs/notes/incident-memory.md`. The eval runner uses a
+      fixed, read-only set of 3 past incidents (`evals/memory/`), never the CLI's memory.)*
+- [x] Evals: compare with Phase 1 (does the runbook help? does memory help or bias?).
+      *(`evals/results/phase-2.md`: runbook RAG, oracle, whole runbooks, memory; s01 and s03 re-run against a same-day
+      control. Memory was used and cited in 6 of 6 runs and did not change the objective scores; whole runbooks fixed
+      s03's forbidden advice. Open: on-demand search for the runbooks (s01 is never retrieved), a memory set with near
+      misses, MCP never evaluated.)*
 - [x] Notes: `mcp.md`, `rag.md`, `context-providers.md`. *(Also `incident-memory.md` and `oracle-retrieval-experiment.md`.)*
 
 Exit criteria

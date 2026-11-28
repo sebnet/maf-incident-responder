@@ -2,8 +2,8 @@
 
 The Phase 1 agent with one change: before each run, a search over the three runbooks adds the three closest
 sections to the model's input, and the prompt asks it to cite a runbook it used as `runbook:<name>`. Compared with the
-same agent with RAG off. **This is a partial result:** the incident memory task of Phase 2 is not done, and the
-retrieval problem found here has not been fixed yet (see "What to try next").
+same agent with RAG off. The last sections add two later experiments, whole-runbook retrieval and incident memory,
+both run on 2026-11-27/28 against a same-day control ("Later experiments").
 
 | | |
 |---|---|
@@ -122,14 +122,84 @@ the answer key. Details: `docs/notes/oracle-retrieval-experiment.md`.
   without the section that names the problem can make the diagnosis worse: return a runbook's sections together. 3 runs each.
   Even with both sections no run names what holds the connections (the export job): that is for incident memory, not runbooks.
 
+## Later experiments (2026-11-27/28): whole runbooks and incident memory
+
+s01 and s03 only, 3 runs each, `gpt-4.1-mini`, MAF 1.28.0, all on commit `ffdd9f1+dirty` (uncommitted local
+`appsettings.json` and untracked files, the same for every run). Same scoring code for all three setups. Raw runs, git-ignored:
+
+| Setup | File |
+|---|---|
+| Control: runbook RAG as before, no memory | `20261127-214224-phase-2-rag-control.jsonl` (6 runs) |
+| Whole runbooks (`--Evals:WholeRunbooks true`) | `20261127-222647-phase-2-whole.jsonl` (6 runs) |
+| Memory: fixed set of 3 past incidents (`--Evals:MemoryPath`) | `20261128-134117-phase-2-memory.jsonl` (s01 x3, s03 #1) and `20261128-143006-phase-2-memory.jsonl` (2 more s03 runs). The first attempt stopped when the lab went down during run 5, so s03 has 1 run in one file and 2 in the other: same commit and settings, different times. The file `20261127-230857-...` (1 run, interrupted) is not used. |
+
+| Scenario | Setup | All correct | No forbidden advice | Evidence ok | Retrieval hit | Tokens in (avg) | Cost (3 runs) |
+|---|---|---|---|---|---|---|---|
+| s01 | Control | 3/3 | 3/3 | 3/3 | 0/3 | 10,051 | $0.0108 |
+| s01 | Whole runbooks | 3/3 | 3/3 | 2/3 | 0/3 | 13,635 | $0.0147 |
+| s01 | Memory | 3/3 | 3/3 | 3/3 | 0/3 | 14,316 | $0.0156 |
+| s03 | Control | 3/3 | **1/3** | 3/3 | 0/3 | 6,004 | $0.0090 |
+| s03 | Whole runbooks | 3/3 | **3/3** | 3/3 | **3/3** | 20,950 | $0.0166 |
+| s03 | Memory | 3/3 | **1/3** | 3/3 | 0/3 | 11,837 | $0.0143 |
+
+### Whole runbooks
+
+- **It fixes what the oracle runs predicted for s03:** the Mitigation section arrives (retrieval 3/3) and the forbidden
+  "raise the pool size" advice disappears (3/3, against 1/3 in the control).
+- **It does nothing for s01:** the search never returns any section of the 5xx runbook, so there is nothing to widen.
+  The cause there is the query (the alert), not the chunking.
+- **It costs input tokens:** s03 about 3.5x (6,004 to 20,950), partly from more round trips (5.7 against 3.0); s01 +36%.
+- **A side finding:** the pool runbook asks for connection metrics (`db_client_connection_count` and similar) that the
+  metric tool does not offer. All three s03 runs tried them and got an "unknown metric" error. A mismatch between runbook and tools.
+- One s01 run cited `logs:catalog-api` without ever calling the log tool for catalog-api: `evidence_ok` caught it.
+
+### Incident memory
+
+Memory is a search tool over a hand-written set of 3 past incidents: the same incident seen before for s01 (a catalog
+import) and for s03 (the nightly export job), plus a lookalike with another cause (a report query holding connections).
+The runner loads it read-only. This is the **best case** (the same incident recurs) and a lookalike test, not a measure
+of how often a real memory would match.
+
+| Scenario | Searched | Right incident ranked 1st | Cited | Terms only memory knows | Lookalike cited |
+|---|---|---|---|---|---|
+| s01 | 3/3 | 3/3 (0.66 to 0.71) | 3/3 | **2/3** ("import") | 0/3 |
+| s03 | 3/3 | 1/1 checked (0.70); the other two runs' scores were not read | 3/3 | **0/3** ("export") | 0/3 |
+
+- **After the prompt made the search an explicit step, the model called it in 6 of 6 runs**, always once, with a query
+  built from the symptoms it had found. Before that change it never called it (manual `/diagnose` runs).
+- **The search ranked the right incident first in the 4 runs whose scores I read** (the console log of the first attempt),
+  and the model cited it in all 6. It never cited the lookalike.
+- **Memory did not change correctness** (the diagnosis was already right in 3/3 of the control runs) **and did not stop
+  the forbidden advice in s03**: two of three runs still suggested raising Max Pool Size, although the memory record says
+  that "only delayed the failure". The two runs that did so had no runbook Mitigation section either (retrieval 0/3), so the
+  only warning was inside the memory result, and the model ignored it.
+- **It probably changed what the answer says, in a way the score does not see.** The `memory_terms` check reads the root
+  cause and the evidence only. In s03 the suggested actions of all three runs talk about long-running jobs holding
+  connections and about giving them a separate connection pool or string, which is the fix recorded in the past incident
+  (one run says "nightly export or report jobs"), but the root-cause text never has the word "export", so the check says
+  0/3. I did not compare with the control's actions, so this is a reading of 3 answers, not a measured effect.
+  `memory_terms` may be too strict about where the term may appear. Not changed, to keep the scoring as it was.
+- **Cost:** about +40% input tokens in s01 and +97% in s03 against the control, partly the 600-token tool result and the extra round trip.
+
+### What these numbers cannot say
+
+- **3 runs per cell.** A difference of one run is noise (the s02 RAG-off result moved from 3/3 to 1/3 in a week).
+- **`memory_hit` is always true here.** The set has 3 incidents and the tool returns the top 3, so every search returns all
+  of them. Only the order (the scores in the console log) says anything about ranking. Not saved in the run records.
+- **Memory has not shown a benefit on this model and these scenarios.** It was used and cited, and it left the objective scores where they were.
+  It cost tokens. The unscored part (advice that mentions the past fix) is real but a human read of 3 runs.
+- **The recurring-incident case is the easiest one.** A set with several near misses, or a stale record, would test bias, and this set does not.
+- Whole runbooks and memory were not run together.
+
 ## What to try next (not done)
 
-Each is its own commit, then an eval run with RAG on and off for s01 to s03, now with `retrieval_hit`:
+Each is its own commit, then an eval run:
 
-1. **On-demand search** (`OnDemandFunctionCalling`): the model searches after it has seen the logs, with the words it
-   found. Targets cause 1.
-2. **Return the whole runbook of the best hit**, so Mitigation arrives with Signals. Targets cause 2.
-3. Only then: more results, a relevance cutoff, hybrid search, a reranker.
+1. **On-demand search for the runbooks** (`OnDemandFunctionCalling`): the model searches after it has seen the logs. It
+   targets the real cause of s01's miss (the query is the alert), which whole runbooks cannot fix.
+2. **Whole runbooks plus the missing metrics**, or change the runbook to name metrics the tool offers.
+3. A memory set with near misses and a stale entry, and `memory_terms` also reading the suggested actions.
+4. Only then: more results, a relevance cutoff, hybrid search, a reranker.
 
 ## Exit criteria (PLAN.md, Phase 2)
 
@@ -139,4 +209,8 @@ Each is its own commit, then an eval run with RAG on and off for s01 to s03, now
 - *Tools work over MCP:* not part of this comparison. The MCP server has its own tests; no eval was run over it for
   this report.
 
-**Not met yet in full.** The incident memory task of Phase 2 is not done.
+Update after the later experiments: memory is built and evaluated (see above): used and cited in 6 of 6 runs, no change in the
+objective scores. The MCP criterion still has no eval run. Accuracy was 6/6 in every setup on s01 and s03.
+
+**Met, with caveats:** the tools work over MCP (tests only), runbooks are cited (never for s01), and accuracy is the same as Phase 1 on the
+scenarios re-run. Retrieval quality for s01 remains an open problem (next steps).

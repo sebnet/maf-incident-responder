@@ -4,8 +4,8 @@
 - Samples studied: `../agent-framework/dotnet/samples/02-agents/AgentWithMemory/AgentWithMemory_Step01_ChatHistoryMemory`,
   `.../AgentWithMemory_Step07_FileMemoryProvider`, `../agent-framework/dotnet/samples/02-agents/Agents/Agent_Step17_AdditionalAIContext`
 - MAF version: 1.28.0
-- Status: **built and tested (138 tests, a CLI smoke test of the commands), not evaluated.** There are no numbers in
-  this note on purpose: it is not known yet whether memory helps. Do not write a claim here before the eval.
+- Status: **built, tested (170 tests) and evaluated once on a fixed set of 3 incidents** (see "Numbers" at the end).
+  Nothing here claims that memory helps: it was used and cited, and did not move the objective scores.
 
 ## The problem it solves
 
@@ -100,4 +100,16 @@ merge later.
 
 ## Numbers
 
-None yet.
+From `evals/results/phase-2.md` ("Incident memory"). Fixed set of 3 hand-written past incidents, s01 and s03 x 3, `gpt-4.1-mini`:
+
+- **The model calls the tool only if the prompt makes it a step.** With "you can search" it never did (manual `/diagnose` runs).
+  With "extra step of the investigation: before you answer, call it once with the symptoms" it did in 6 of 6 runs, with
+  good queries.
+- It ranked the same incident first in the runs I read, and the answer cited it every time. The lookalike was never cited.
+- **No change in the objective scores** (the diagnosis was already right) and it did not stop the forbidden "raise the pool size"
+  advice in s03 (1/3 clean, same as the control). Cost +40% to +97% input tokens.
+- `memory_terms` (a word only the past incident knows) was 2/3 in s01 and 0/3 in s03, but it only reads the root cause and the
+  evidence; the s03 advice does talk about the past fix. Scoring limitation, not changed.
+- Limits: 3 runs per cell; the best case (same incident recurs); `memory_hit` is always true with 3 records and top 3.
+
+Status: built, tested, evaluated once. A set with near misses and a stale record is still to do.
