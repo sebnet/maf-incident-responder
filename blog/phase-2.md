@@ -1,6 +1,6 @@
 # Giving the agent a team memory: MCP tools, runbook RAG and incident memory
 
-In [Phase 1](phase-1.md) the agent got 9/9 on three synthetic incidents, and I ended with a loose thread: in the database
+In [Phase 1](https://incident-responder-1.hashnode.dev/an-on-call-assistant-with-microsoft-agent-framework-tools-that-don-t-drown-the-model) the agent got 9/9 on three synthetic incidents, and I ended with a loose thread: in the database
 scenario (s03), two of three runs suggested "increase Max Pool Size", and the team's runbook says, in bold, **don't**.
 
 Phase 2 was supposed to fix that by giving the agent the team's knowledge: the runbooks, and a memory of past incidents.
@@ -163,4 +163,4 @@ three runs per cell.
 Next: **Phase 3, the workflow**: triage, parallel investigation, human approval and checkpoints. The question this phase
 leaves open is when to search and what to hand over, and a workflow lets code make that choice instead of the model.
 
-The code is at the `phase-2` tag. The raw numbers, with their caveats, are in `evals/results/phase-2.md`.
+The code is at the [`phase-2` tag](https://github.com/sebnet/maf-incident-responder/tree/phase-2) (once pushed). The raw numbers, with their caveats, are in `evals/results/phase-2.md`.
