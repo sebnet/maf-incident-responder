@@ -4,8 +4,6 @@ subtitle: "Phase 1: one agent, three read-only tools, a structured diagnosis, an
 tags: dotnet, ai, agents, microsoft-agent-framework, opentelemetry
 ---
 
-<!-- DRAFT. Code at tag `phase-1`. Numbers from evals/results/phase-1.md. -->
-
 In the [introduction](https://incident-responder-1.hashnode.dev/i-m-learning-microsoft-agent-framework-by-building-an-on-call-agent-in-public)
 I promised numbers instead of vibes. This is the first phase with numbers.
 
@@ -13,8 +11,22 @@ The goal of Phase 1 was small on purpose: **one agent, in a terminal, that answe
 with a structured diagnosis backed by evidence**, and an eval runner that scores it against incidents whose root cause
 I know because I injected them.
 
-The result: the agent got two of the three scenarios right every time, at about a quarter of a cent per diagnosis. The
-third one taught me more than the first two. It found the right problem every time and still scored zero. I'll get to that.
+The result: on the first run, the agent got two of the three scenarios right every time, at about a quarter of a
+cent per diagnosis. The third found the right problem every time and still scored zero, because of one sentence in my
+output type. Fixing it took two phrases, and I'll show why the resulting 9/9 comes with an asterisk.
+
+## The lab in one minute
+
+The agent investigates a small lab system I built to break on purpose: two .NET APIs (`orders-api` calls `catalog-api`),
+Postgres, a load generator (without traffic there is no error rate to alert on) and Grafana LGTM for logs, metrics and
+traces. A control endpoint lets me inject a fault on demand. The errors it produces read like production errors, and
+nothing in the telemetry says "injected", so the agent can't read the answer off the screen.
+
+Three scenarios, each with a root cause I know because I caused it:
+
+- **s01:** `catalog-api` fails on corrupt data. The alert fires on `orders-api`, which only sees the 500s.
+- **s02:** `orders-api` gets slow. No errors, just p95 climbing.
+- **s03:** a background export job in `orders-api` holds every connection of the Postgres pool, and normal requests fail.
 
 ## The agent is the easy part
 
@@ -61,31 +73,39 @@ each tool does in code what code does better than a model:
 - **Traces** become total duration, the 5 slowest spans and the error spans.
 - **Everything is bounded:** a time window of at most 120 minutes, whatever the model asks for.
 
+To get a feel for the gap, take the Loki response I recorded for the test suite: three minutes of s01, 14 error
+lines from `orders-api`. Loki returns it as 20 KB of JSON, because every line carries its full set of labels. The
+tool turns the same 14 lines into 2 groups (the unhandled exception and Polly giving up, 7 occurrences each) in 951
+characters, about 20 times less. And that is only three minutes of traffic: the raw response grows with every line,
+the summary only with every *distinct* error.
+
 A full investigation reads 3–4 tool results of 160–1,960 characters each. The whole diagnosis, prompt and tool
 definitions included, is ~4,000–5,600 input tokens.
 
 ### The circuit breaker that wasn't (or was)
 
-The lesson I liked most came from a single log line. orders-api calls catalog-api through .NET's standard resilience
-handler (Polly), and when retries run out it logs something like:
+The lab's HTTP clients use .NET's standard resilience handler (Polly): 4 attempts per call, plus a circuit breaker.
+When `catalog-api` fails in s01, Polly logs every attempt, and the line looks like this:
 
 ```
 Execution attempt. Source: '-standard//Standard-Retry', Operation Key: '', Result: '500', Handled: 'True', Attempt: '3', ...
 ```
 
-With that line in the tool output, the model reported "the circuit breaker opened" in 2 of 2 runs. I hadn't seen the
-breaker open, so I called it a hallucination and rewrote the line in plain words from its structured fields:
+That is a line about a **retry**, but in 2 of 2 runs the model reported "the circuit breaker opened". I took it for a
+hallucination and rewrote the line in plain words, built in code from the log entry's structured fields (the log level
+decides between "retries exhausted" and "will retry"):
 
 ```
 outgoing call failed, retries exhausted: GET https+http://catalog-api/items/{n} -> 500 after 4 attempts
 ```
 
-The breaker claims stopped. Then, looking at Loki for something else, I found that the circuit breaker *does* open
-intermittently during that scenario. The only baseline run that mentioned it was the only one whose time window
-contained an `OnCircuitOpened` event.
+The breaker claims stopped. Later, looking at Loki for something else, I found that the breaker *does* open
+intermittently during s01 (27 times over about 30 hours of runs). One later run mentioned it, and its time window
+contained such an event, so it was right. I never checked the windows of the first two runs, so I can't say they were
+wrong. Calling them hallucinations was premature.
 
-Two lessons. **Unclear output gets "completed" by the model**, so write tool output in plain words. And **check the
-data before calling something a hallucination.**
+Two lessons. **Unclear tool output gets "completed" by the model**, so write it in plain words. And **check the data
+before calling something a hallucination.**
 
 ## Middleware: rules that hold however the model behaves
 
@@ -113,7 +133,7 @@ To score a diagnosis, I can't parse "the problem seems to be in the catalog serv
 ```csharp
 public sealed record Diagnosis(
     [property: Description("Service where the root cause is, which may differ from the alerting service")] string RootCauseService,
-    [property: Description("What is wrong in the root-cause service. ApplicationError: ... DatabaseConnectivity: ...")] RootCauseCategory Category,
+    [property: Description("What is wrong in the root-cause service. ApplicationError: ... DatabaseConnectivity: ...")] RootCauseCategory Category, // shortened here: the full text is in the s03 section
     [property: Description("Root cause in one sentence")] string RootCause,
     [property: Description("0..1")] double Confidence,
     IReadOnlyList<Evidence> Evidence,
@@ -123,8 +143,8 @@ public sealed record Diagnosis(
 `agent.RunAsync<Diagnosis>(...)` builds a JSON schema from the type, sends it to the model, and deserializes
 the final answer. Tools keep working during the run. Only the last answer has to fit the schema.
 
-The `[Description]`s travel in the schema, so **they're part of the prompt.** Remember that, because it comes back in
-the s03 story.
+The `[Description]`s on the record's properties travel in the schema, so **they're part of the prompt.** (The category
+text is shortened above; the full version is in the s03 story below.) Remember that, because it comes back there.
 
 ## Seeing the agent think: OpenTelemetry
 
@@ -132,7 +152,10 @@ the s03 story.
 model round trip, one `execute_tool` span per tool. I send them to the same Grafana LGTM stack as the lab, so the
 agent's traces sit next to the traces of the system it's investigating.
 
-<!-- IMAGE: Tempo trace of one s01 diagnosis: invoke_agent → chat / execute_tool spans -->
+![A Tempo trace of one diagnosis: an invoke_agent span containing three chat spans of about two seconds each and four execute_tool spans that take milliseconds](https://raw.githubusercontent.com/sebnet/maf-incident-responder/main/blog/img/01-agent-traces.png)
+
+In this run the whole diagnosis took 7.55 s: three model calls of 1.8–2.9 s each, and four tool calls of 3–30 ms. The
+tools are not where the time goes.
 
 Small surprise: the system instructions are **not** on the `invoke_agent` span. The agent adds them later, when it
 calls the model, so you find them (and the schema) on the `chat` spans.
@@ -154,7 +177,8 @@ injected. Never by a model.
 
 ## The numbers
 
-`gpt-4.1-mini`, 3 runs per scenario:
+`gpt-4.1-mini` (set with the `Foundry__Model` environment variable; the repo's default model is a different one), 3 runs
+per scenario:
 
 | Scenario | What I broke | Service | Category | All correct | Tokens in / out (avg) | Cost per diagnosis | Latency |
 |---|---|---|---|---|---|---|---|
@@ -177,22 +201,69 @@ with Npgsql's real error: "The connection pool has been exhausted".
 All three runs found exactly that: orders-api, connection pool exhausted, `NpgsqlException`, max pool size 20, with
 confidence 1. And all three labelled it `ResourceSaturation` instead of `DatabaseConnectivity`. Score: 0/3.
 
-The reason is the schema. The category definitions the model reads live on the `Category` property:
+The reason is where the words live. There are two places in my code that define what each category means. First, a
+`[Description]` on each enum value:
 
-> DatabaseConnectivity: cannot get or use database connections. [...] ResourceSaturation: CPU, memory, threads or
-> queues **exhausted**.
+```csharp
+public enum RootCauseCategory
+{
+    [Description("The service cannot get or use database connections: pool exhausted, database down or refusing connections.")]
+    DatabaseConnectivity,
 
-The `DatabaseConnectivity` definition I wrote in the enum *does* say "pool exhausted". But descriptions on enum values
-**don't reach the JSON schema**: the schema lists only the names. I knew that. I had a test for it and had copied the
-definitions onto the property for exactly this reason, but the copy on the property didn't say "pool". The model saw "exhausted" under one category and nothing about pools
-under the other, and picked the obvious one.
+    [Description("CPU, memory, threads or queues are exhausted.")]
+    ResourceSaturation,
+    // ...
+}
+```
+
+That `DatabaseConnectivity` text *does* say "pool exhausted". But **descriptions on enum values don't reach the JSON
+schema** (with Microsoft.Extensions.AI 10.11.0). This is the `category` property of the schema that
+`RunAsync<Diagnosis>` generates and sends to the model (captured from the current code, so it already includes the fix
+described below):
+
+```json
+"category": {
+  "description": "What is wrong in the root-cause service. ApplicationError: running but failing requests because of its own code or data. DependencyFailure: down, unreachable or timing out at network level. Latency: slow but not failing. DatabaseConnectivity: cannot get or use database connections, including an exhausted connection pool. BadDeployment: started with a deployment or config change. ResourceSaturation: CPU, memory, threads or queues exhausted (database connection pools are DatabaseConnectivity). Unknown: not enough evidence.",
+  "type": "string",
+  "enum": ["Unknown", "ApplicationError", "DependencyFailure", "Latency", "DatabaseConnectivity", "BadDeployment", "ResourceSaturation"]
+}
+```
+
+The `enum` lists only the names. The sentences from the C# attributes appear nowhere in it. So those descriptions are
+for humans reading the code, and the model never sees them.
+
+The second place is the `[Description]` on the `Category` property of `Diagnosis`. That one is a property description, so
+it travels in the schema, and it is the only definition the model reads. I knew about the enum limitation and even had a
+test for it, so I had copied the definitions there. This is what that copy said when s03 scored 0/3:
+
+```csharp
+[property: Description(
+    "What is wrong in the root-cause service. ApplicationError: running but failing requests because of its own code or data. " +
+    "DependencyFailure: down, unreachable or timing out at network level. Latency: slow but not failing. " +
+    "DatabaseConnectivity: cannot get or use database connections. BadDeployment: started with a deployment or config change. " +
+    "ResourceSaturation: CPU, memory, threads or queues exhausted. Unknown: not enough evidence.")]
+RootCauseCategory Category,
+```
+
+The copy was shorter than the original and dropped "pool exhausted". So the model saw "exhausted" under
+`ResourceSaturation` and nothing about pools under `DatabaseConnectivity`, and picked the obvious one.
 
 Is the model wrong? A connection pool *is* a saturated resource. The taxonomy was ambiguous, and the model resolved it
 differently from me. A schema guarantees the shape of the answer, not that you and the model agree on what the words
 mean.
 
-The fix was one sentence on the property: an exhausted connection pool is `DatabaseConnectivity`, and pools are
-not `ResourceSaturation`. It's a prompt change, so all three scenarios ran again:
+The fix was two short phrases on the property, saying where a connection pool belongs:
+
+```diff
+-"DatabaseConnectivity: cannot get or use database connections. BadDeployment: started with a deployment or config change. " +
+-"ResourceSaturation: CPU, memory, threads or queues exhausted. Unknown: not enough evidence.")]
++"DatabaseConnectivity: cannot get or use database connections, including an exhausted connection pool. " +
++"BadDeployment: started with a deployment or config change. " +
++"ResourceSaturation: CPU, memory, threads or queues exhausted (database connection pools are DatabaseConnectivity). " +
++"Unknown: not enough evidence.")]
+```
+
+It's a prompt change, so all three scenarios ran again:
 
 | Scenario | Before | After |
 |---|---|---|
@@ -203,6 +274,25 @@ not `ResourceSaturation`. It's a prompt change, so all three scenarios ran again
 Same tools, same investigation, same cost (~$0.002 per diagnosis). Only the words in the schema changed. That
 might be the most useful number of the phase: **a wording change in the output type moved one scenario from 0% to
 100%.**
+
+An honest asterisk: I changed the prompt after seeing s03's result, then re-ran s03. That makes the 3/3 a *fix*, not
+a held-out measurement. It shows that the wording was the cause, but not that the new wording generalizes. And the
+taxonomy was ambiguous to begin with: a connection pool really is a saturated resource, so part of what I did was
+tell the model which label *I* prefer. To test whether the fix generalizes I need an incident I haven't tuned on.
+That's one of the first things I'll add to the eval set.
+
+### When the evidence lies
+
+My scorer checks fields: root-cause service, category, and terms the answer must mention. It doesn't check whether
+each piece of evidence came from a tool the agent actually called. In one s01 run, the evidence cited catalog-api's
+*logs*, and the agent never called the logs tool on catalog-api. The fact was true (it was in a trace it had opened),
+but the source was invented, and the run scored full marks.
+
+This matters for every number in the table above: **an accuracy score tells you the answer was right, not that the
+reasoning was grounded.** An on-call engineer who follows a cited source that doesn't exist loses time exactly when
+they can't afford it. The Phase 1 scorer had that gap. I closed it afterwards, in Phase 2
+([`aa30dda`](https://github.com/sebnet/maf-incident-responder/commit/aa30dda)): every cited source must now match a
+tool call that actually happened.
 
 ### What no run found
 
@@ -218,13 +308,13 @@ looking for the job?
 
 - **Tool output is prompt.** Design it as carefully as the instructions, and in plain words.
 - **Descriptions on your output type are prompt too**, and only the ones that reach the schema count.
-- **Score the evidence, not only the answer.** In one s01 run, the evidence cited catalog-api's *logs*, a tool it
-  never called. The fact was true (it came from a trace), the source was invented, and my field-based scorer couldn't
-  see it.
-- **Three runs is a small sample.** 6/6 on two clean, single-cause synthetic faults says the agent handles these
-  cases, not that it's accurate. Real incidents are messier.
+- **Score the evidence, not only the answer.** A right answer with an invented source still scored full marks, until I
+  added a check for it.
+- **Three runs is a small sample, and a fix tested on the scenario it fixed proves less than it seems.** 9/9 on three
+  synthetic, single-cause faults says the agent handles these cases, not that it's accurate. Real incidents are messier.
 
 Next: **Giving the agent a team memory**: runbooks through RAG, a memory of past incidents, and the telemetry tools
 moved behind an MCP server. With s03 as the first test of whether knowledge helps.
 
-The code for this post is at the [`phase-1` tag](https://github.com/sebnet/maf-incident-responder/tree/phase-1).
+The code for this post is at the [`phase-1` tag](https://github.com/sebnet/maf-incident-responder/tree/phase-1). It
+includes the category fix, so it reproduces the 9/9. To see the 0/3, check out commit `24ed108`.
