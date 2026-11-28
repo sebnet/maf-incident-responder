@@ -72,8 +72,9 @@ The rules this repo follows (AGENTS.md §6.4):
 
 - **Unclear output gets "completed" by the model.** With the raw Polly line, the model reported "circuit breaker
   opened" in 2 of 2 runs. The rewrite stopped it... and then Loki showed the breaker *does* open intermittently in s01.
-  The model was probably right. Check the data before calling something a hallucination: the baseline run that
-  mentioned the breaker is the only one whose window had an `OnCircuitOpened` event.
+  Whether those two early runs were right is unknown: their windows were never checked. Calling them hallucinations
+  was premature. Check the data before doing that: the later baseline run that mentioned the breaker is the only one
+  whose window had an `OnCircuitOpened` event.
 - **A tool can be unreachable.** `get_trace` needs a trace id, and the only source of trace ids is the error logs. In
   s02 (latency, no errors) the agent never looked at a trace. It was right anyway, from metrics, but a latency case
   that needs a trace would fail for lack of a tool, not of reasoning.
