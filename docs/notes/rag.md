@@ -46,7 +46,7 @@ and source retrieval), and none of it is needed for three small files.
 - **When the corpus fits in the prompt.** Three runbooks of about four sections each are small. Pasting them all in
   would cost a fixed number of tokens, retrieve nothing wrong, and need no embedding model. RAG earns its place when
   the corpus stops fitting. Here it is mostly a way to learn the mechanism, and the evals have to show it also helps.
-  A middle path I haven't tried: search by section but return the whole runbook of the best hit.
+  The middle path (search by section, return the whole runbook of each hit) is built and measured: see Numbers.
 - **When exact terms matter more than meaning.** An error code or a metric name is better found by keyword search.
   Embeddings blur them. (The sample's `TextSearchStore` does hybrid search when the store supports it; the in-memory
   store here is vector-only.)
@@ -80,5 +80,13 @@ and source retrieval), and none of it is needed for three small files.
 - One CLI `/diagnose orders-api` on s01 with RAG on: input 11,003 tokens (4 tool calls plus one on catalog-api),
   against 7,212 in an earlier run without it. **Not a valid comparison**: different tool calls and result sizes, one
   run each.
-- The eval comparison (RAG off vs on, s01 to s03, 3 runs each; diagnosis, advice, evidence, cost) is pending:
-  `evals/results/phase-2.md`. The s03 Phase 1 baseline for advice, scored offline: 0 of 3 runs avoid "pool size".
+- The eval comparison is in `evals/results/phase-2.md`. Short version, 3 to 6 runs per cell (small sample):
+  - The search returned the wrong sections: for s01 never the 5xx runbook, for s03 the right runbook's Signals but not its
+    Mitigation (the "don't raise Max Pool Size" advice). The query is the alert, and the s01 and s03 alerts are identical.
+  - **Returning the whole runbook of each hit** (`wholeRunbooks`, the "middle path" above) fixed s03: retrieval 3/3 and the
+    forbidden advice 3/3 clean, against 1/3 in a same-day control. It costs about 3.5x the input tokens in s03. It does
+    nothing for s01, because no section of that runbook is hit to widen.
+  - What is left is the query. The model searches better than the alert does, which is why incident memory uses an
+    on-demand tool (see `incident-memory.md`). The same on-demand mode for the runbooks is the next experiment.
+  - A side finding: the pool runbook asks for connection metrics that the metric tool does not provide, so the model
+    tried them and got an error each time. Runbooks and tools need to agree.
