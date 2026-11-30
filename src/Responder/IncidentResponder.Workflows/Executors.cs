@@ -83,6 +83,45 @@ public sealed class InvestigatorExecutor(InvestigatorKind kind, AIAgent agent, T
 }
 
 /// <summary>
+/// The fan-in: collects the findings of all investigators and turns them into the final diagnosis. The barrier calls
+/// <see cref="HandleAsync"/> once per finding, in no guaranteed order, and then <c>OnMessageDeliveryFinishedAsync</c> once
+/// (Concurrent sample). It keeps state while the findings arrive, so one instance must serve one run: the workflow is
+/// built per run (see <see cref="InvestigationWorkflow"/>).
+/// An aggregator failure is not swallowed: unlike an investigator, nothing is left to fall back on. Because the model
+/// call runs in that finished-hook and not in a message handler, a failure reaches the caller as a WorkflowErrorEvent
+/// (with the original exception), not as an ExecutorFailedEvent of this node.
+/// </summary>
+[YieldsOutput(typeof(Diagnosis))]
+public sealed class AggregateExecutor(AIAgent agent) : Executor<Finding>(ExecutorId)
+{
+    public const string ExecutorId = "aggregate";
+
+    private readonly Dictionary<InvestigatorKind, Finding> _findings = [];
+
+    public override ValueTask HandleAsync(Finding message, IWorkflowContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        _findings[message.Kind] = message; // keyed by kind: the order they arrive in does not matter
+        return ValueTask.CompletedTask;
+    }
+
+    protected override async ValueTask OnMessageDeliveryFinishedAsync(IWorkflowContext context, CancellationToken cancellationToken = default)
+    {
+        if (_findings.Count == 0)
+        {
+            return;
+        }
+
+        var findings = _findings.Values.ToList();
+        _findings.Clear();
+
+        var response = await AggregatorAgent.SummarizeAsync(agent, findings[0].Alert, findings, cancellationToken);
+        await context.YieldOutputAsync(response.Result, cancellationToken);
+    }
+}
+
+/// <summary>
 /// Triage in, investigation out. The node owns the Phase 1 agent (tools, middleware, OpenTelemetry) and calls it
 /// with structured output, so what leaves the node is a typed <see cref="Diagnosis"/>, not chat text.
 /// </summary>
