@@ -61,5 +61,63 @@ public sealed record TriageProposal(IReadOnlyList<Hypothesis> Hypotheses);
 /// <param name="Hypotheses">Cleaned by <see cref="TriageValidator"/>: known services only, no duplicates, at most five.</param>
 public sealed record Triage(Alert Alert, IReadOnlyList<Hypothesis> Hypotheses);
 
+/// <summary>
+/// What an investigator model concludes. There is no "skipped" here on purpose: only code can know that nothing was
+/// checked (see <see cref="FindingStatus"/>), the model must always have looked.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Verdict>))]
+public enum Verdict
+{
+    Confirmed,
+    RuledOut,
+    Inconclusive,
+}
+
+/// <summary>The structured answer of an investigator model.</summary>
+public sealed record InvestigatorReport(
+    [property: Description(
+        "Confirmed: the telemetry you read supports the hypothesis. " +
+        "RuledOut: you checked and it does not hold. " +
+        "Inconclusive: the telemetry is not enough to say; state what is missing in the summary.")]
+    Verdict Verdict,
+    [property: Description("What you found, in one to three sentences. Quote the exact error message when there is one")]
+    string Summary,
+    [property: Description("Only what you read in tool results. Source like 'logs:catalog-api' or 'trace:<id>'")]
+    IReadOnlyList<Evidence> Evidence);
+
+/// <summary>
+/// How an investigation ended. "Never checked" and "checked and clean" must stay apart: the aggregator must not read a
+/// step that did not run as a step that found nothing.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FindingStatus>))]
+public enum FindingStatus
+{
+    /// <summary>No hypothesis of this kind: nobody looked, and nothing is implied about the system.</summary>
+    Skipped,
+
+    /// <summary>Looked, and the telemetry supports the hypothesis.</summary>
+    Confirmed,
+
+    /// <summary>Looked, and the hypothesis does not hold.</summary>
+    RuledOut,
+
+    /// <summary>Looked, but could not tell: not enough telemetry, a timeout, or the investigation failed.</summary>
+    Inconclusive,
+}
+
+/// <summary>
+/// What one investigator hands to the aggregator. Every investigator always sends exactly one, even when it has nothing
+/// to check: a fan-in barrier whose source stays silent delivers nothing at all (see FanInBarrierTests).
+/// </summary>
+/// <param name="Alert">Carried along, like in every message: the aggregator can only see what arrives on its edge.</param>
+public sealed record Finding(
+    Alert Alert,
+    InvestigatorKind Kind,
+    FindingStatus Status,
+    string Summary,
+    IReadOnlyList<Evidence> Evidence,
+    long InputTokens,
+    long OutputTokens);
+
 /// <summary>What the investigation found. Carries the run's token usage so the cost of a step is visible downstream.</summary>
 public sealed record Investigation(Alert Alert, Diagnosis Diagnosis, long InputTokens, long OutputTokens);
