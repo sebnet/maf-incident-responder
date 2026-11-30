@@ -168,10 +168,16 @@ Tasks
       calls. Added an `Application` kind to the plan's DB / deploy / dependencies / resources list: without it nothing
       covers an error in the alerting service's own code. The investigator does not use the hypotheses yet: that is the
       fan-out task.)*
-- [ ] Fan-out: one investigator per hypothesis (DB, recent deploy, dependencies, resources), each a
+- [x] Fan-out: one investigator per hypothesis (DB, recent deploy, dependencies, resources), each a
       `ChatClientAgent` with a narrow tool set and prompt. Fan-in barrier → aggregator ranks evidence.
       Add timeouts so a stuck investigator doesn't block the barrier.
-      *(Built and tested with fake models; not yet run against the real lab, so left unticked. Two investigators for now,
+      *(First real run, s01, `/workflow orders-api`: the Dependencies investigator read catalog-api's logs and quoted the
+      injected message with its count, which the single agent with memory had skipped; the two investigators ran in
+      parallel (7.5 s and 10.8 s); the diagnosis was correct (catalog-api, ApplicationError, 0.95). Seen in that run: the
+      Application investigator "Confirmed" a vague hypothesis with a symptom (the circuit breaker open in orders-api), and
+      the suggested actions included resetting that breaker, which a runbook would not advise. Investigator tokens alone
+      (6,759 in / 505 out) are above the Phase 1 average for s01 (5,649 / 344): the eval run measures the total.
+      Two investigators for now,
       Application and Dependencies: Database, Deployment and Resources wait for a tool that can check them (a pool metric,
       deploy history). Measured with `FanInBarrierTests`: a fan-in barrier whose source stays silent delivers nothing, no
       error, and drops the other branches' results, so every investigator always answers with a `Finding` (Skipped / Confirmed /
