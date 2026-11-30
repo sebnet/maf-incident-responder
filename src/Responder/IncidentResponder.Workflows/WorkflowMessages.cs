@@ -118,6 +118,3 @@ public sealed record Finding(
     IReadOnlyList<Evidence> Evidence,
     long InputTokens,
     long OutputTokens);
-
-/// <summary>What the investigation found. Carries the run's token usage so the cost of a step is visible downstream.</summary>
-public sealed record Investigation(Alert Alert, Diagnosis Diagnosis, long InputTokens, long OutputTokens);

@@ -157,7 +157,13 @@ using var host = builder.Build();
 await host.StartAsync(); // starts the OpenTelemetry providers (hosted service); StopAsync at the end flushes them
 
 var agent = host.Services.GetRequiredService<AIAgent>();
-var triageAgent = TriageAgent.Create(host.Services.GetRequiredService<IChatClient>(), sensitiveTelemetry); // Phase 3, used by /workflow
+// Phase 3, used by /workflow: triage, one investigator per kind (each with its own tools) and the aggregator. Like the
+// on-call agent above they use the MCP tools when Mcp:ServerPath is set. They get no runbooks or memory (TODO(F3)).
+var workflowAgents = InvestigationAgents.Create(
+    host.Services.GetRequiredService<IChatClient>(),
+    mcpTools ?? host.Services.GetRequiredService<TelemetryTools>().AsAITools(),
+    host.Services.GetRequiredService<ToolCallMiddleware>(),
+    sensitiveTelemetry);
 AgentSession session = await agent.CreateSessionAsync();
 
 var time = host.Services.GetRequiredService<TimeProvider>();
@@ -232,7 +238,8 @@ while (true)
         // Phase 3: the same investigation as /diagnose, but as a workflow. Events stream as each node starts and finishes.
         var alert = new Alert(service, "manual", $"Manual diagnosis requested for {service}.", time.GetUtcNow());
         var started = new Dictionary<string, long>();
-        var diagnosis = await InvestigationWorkflow.RunAsync(triageAgent, agent, alert, evt =>
+        long investigatorIn = 0, investigatorOut = 0;
+        var diagnosis = await InvestigationWorkflow.RunAsync(workflowAgents, alert, evt =>
         {
             switch (evt)
             {
@@ -249,11 +256,19 @@ while (true)
                             Console.WriteLine($"       [{hypothesis.Kind}] {hypothesis.Service}: {hypothesis.Statement}");
                         }
                     }
+                    else if (done.Data is Finding finding)
+                    {
+                        // Investigators run in parallel: their lines interleave and arrive in no fixed order.
+                        Console.WriteLine($"       {finding.Kind}: {finding.Status} - {finding.Summary}");
+                        investigatorIn += finding.InputTokens;
+                        investigatorOut += finding.OutputTokens;
+                    }
 
                     break;
             }
         });
         Console.WriteLine(JsonSerializer.Serialize(diagnosis, json));
+        Console.WriteLine($"(investigator tokens: {investigatorIn} in, {investigatorOut} out; triage and aggregate not counted yet)");
         continue;
     }
 
