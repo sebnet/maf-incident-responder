@@ -28,6 +28,7 @@ public static class TriageAgent
         - A hypothesis is a suspicion to check, not a conclusion: do not state a root cause as fact.
         - The cause is often NOT in the service that alerts: consider the services it calls.
         - Use only the service names above.
+        - Only these kinds can be checked right now: {string.Join(", ", Investigators.Available)}. Do not propose other kinds.
         """;
 
     private const string Description = "Turns an alert into a short list of hypotheses to investigate.";

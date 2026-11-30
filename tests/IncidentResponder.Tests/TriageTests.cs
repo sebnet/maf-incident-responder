@@ -102,11 +102,30 @@ public sealed class TriageTests
     public void Adds_a_dependencies_hypothesis_when_the_alerting_service_calls_others_and_the_model_missed_it()
     {
         // The model only suspects orders-api itself; code still makes sure its callee is checked.
-        var cleaned = TriageValidator.Clean(OrdersErrors, [H(InvestigatorKind.Database, "orders-api")]);
+        var cleaned = TriageValidator.Clean(OrdersErrors, [H(InvestigatorKind.Application, "orders-api")]);
 
         Assert.Equal(
-            [(InvestigatorKind.Dependencies, "catalog-api"), (InvestigatorKind.Database, "orders-api")],
+            [(InvestigatorKind.Dependencies, "catalog-api"), (InvestigatorKind.Application, "orders-api")],
             cleaned.Select(h => (h.Kind, h.Service)));
+    }
+
+    [Fact]
+    public void Drops_hypotheses_of_kinds_no_investigator_can_check_yet()
+    {
+        // Database is a valid kind, but nothing in our tools can look at connection pools: it would be work nobody does.
+        var cleaned = TriageValidator.Clean(OrdersErrors, [H(InvestigatorKind.Database, "orders-api"), H(InvestigatorKind.Resources, "catalog-api")]);
+
+        Assert.All(cleaned, h => Assert.Contains(h.Kind, Investigators.Available));
+        Assert.Equal((InvestigatorKind.Dependencies, "catalog-api"), (cleaned[0].Kind, cleaned[0].Service)); // the dependency check remains
+    }
+
+    [Fact]
+    public void The_prompt_lists_the_kinds_that_can_be_checked()
+    {
+        foreach (var kind in Investigators.Available)
+        {
+            Assert.Contains(kind.ToString(), TriageAgent.Instructions, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -149,15 +168,16 @@ public sealed class TriageTests
     }
 
     [Fact]
-    public void Caps_the_number_of_hypotheses_but_never_drops_the_dependency_check()
+    public void Puts_the_required_dependency_check_first_whatever_the_model_listed_first()
     {
-        var many = Enumerable.Range(0, 20)
-            .Select(i => H(i % 2 == 0 ? InvestigatorKind.Resources : InvestigatorKind.Database, i % 3 == 0 ? "orders-api" : "catalog-api", $"s{i}"))
-            .Append(H(InvestigatorKind.Application, "orders-api"));
+        var cleaned = TriageValidator.Clean(OrdersErrors,
+        [
+            H(InvestigatorKind.Application, "orders-api"),
+            H(InvestigatorKind.Application, "catalog-api"),
+        ]);
 
-        var cleaned = TriageValidator.Clean(OrdersErrors, many);
-
+        // Required checks come first, so the cap (which only bites once more kinds exist) can never drop them.
+        Assert.Equal(InvestigatorKind.Dependencies, cleaned[0].Kind);
         Assert.True(cleaned.Count <= TriageValidator.MaxHypotheses);
-        Assert.Equal(InvestigatorKind.Dependencies, cleaned[0].Kind); // required ones come first, so the cap can't drop them
     }
 }

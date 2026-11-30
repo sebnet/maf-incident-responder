@@ -8,7 +8,10 @@ namespace IncidentResponder.Workflows;
 /// </summary>
 public static class TriageValidator
 {
-    /// <summary>Upper bound, like every tool: each hypothesis will become one investigator's work.</summary>
+    /// <summary>
+    /// Upper bound, like every tool: each hypothesis becomes investigator work. With two kinds and two services there can
+    /// be at most four distinct hypotheses, so this only starts to cut once more kinds or services exist.
+    /// </summary>
     public const int MaxHypotheses = 5;
 
     public static IReadOnlyList<Hypothesis> Clean(Alert alert, IEnumerable<Hypothesis>? proposed)
@@ -16,11 +19,15 @@ public static class TriageValidator
         ArgumentNullException.ThrowIfNull(alert);
 
         // The model's own hypotheses, minus the ones that cannot be investigated: unknown services (invented, or loadgen,
-        // which is never a root cause) and empty statements. First one wins when the same check is proposed twice.
+        // which is never a root cause), kinds no investigator exists for, and empty statements. First one wins when the
+        // same check is proposed twice.
         var valid = new List<Hypothesis>();
         foreach (var hypothesis in proposed ?? [])
         {
-            if (hypothesis is null || !ServiceMap.TryNormalize(hypothesis.Service, out var service) || string.IsNullOrWhiteSpace(hypothesis.Statement))
+            if (hypothesis is null
+                || !Investigators.Available.Contains(hypothesis.Kind)
+                || !ServiceMap.TryNormalize(hypothesis.Service, out var service)
+                || string.IsNullOrWhiteSpace(hypothesis.Statement))
             {
                 continue;
             }
