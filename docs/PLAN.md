@@ -171,6 +171,12 @@ Tasks
 - [ ] Fan-out: one investigator per hypothesis (DB, recent deploy, dependencies, resources), each a
       `ChatClientAgent` with a narrow tool set and prompt. Fan-in barrier → aggregator ranks evidence.
       Add timeouts so a stuck investigator doesn't block the barrier.
+      *(Built and tested with fake models; not yet run against the real lab, so left unticked. Two investigators for now,
+      Application and Dependencies: Database, Deployment and Resources wait for a tool that can check them (a pool metric,
+      deploy history). Measured with `FanInBarrierTests`: a fan-in barrier whose source stays silent delivers nothing, no
+      error, and drops the other branches' results, so every investigator always answers with a `Finding` (Skipped / Confirmed /
+      RuledOut / Inconclusive), also on timeout or failure. Arrival order at the barrier is arbitrary. The workflow is built per
+      run because the aggregate node keeps state. /workflow does not use runbooks or memory yet.)*
 - [ ] Remediation: a proposal (`RemediationProposal`) → `RequestPort` → approve / reject / modify.
       The proposal carries the preconditions it depends on (target, deployed version or fault state, the signal that
       justified it). Before any mutating step, deterministic code rechecks them; on drift, do not execute and ask
