@@ -2,7 +2,9 @@ using System.Text.Json;
 using IncidentResponder.Agents;
 using IncidentResponder.Core;
 using IncidentResponder.Telemetry;
+using IncidentResponder.Workflows;
 using Microsoft.Agents.AI;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -170,7 +172,7 @@ Console.WriteLine(runbooks is null
 Console.WriteLine(memory is null
     ? "Memory: off."
     : $"Memory: {memory.Records.Count} confirmed incidents in {memoryPath}.");
-Console.WriteLine("Commands: /new (new chat session), /diagnose <service> (structured diagnosis, always a fresh session).");
+Console.WriteLine("Commands: /new (new chat session), /diagnose <service> (structured diagnosis, always a fresh session),\n          /workflow <service> (the same investigation as a workflow, streaming each step).");
 if (memory is not null)
 {
     Console.WriteLine("          /confirm [what fixed it] (save the last diagnosis to memory), /reject (discard it), /memory (list).");
@@ -214,6 +216,35 @@ while (true)
             Console.WriteLine("(Was it right? /confirm [what fixed it] saves it to memory, /reject discards it.)");
         }
 
+        continue;
+    }
+
+    if (input.StartsWith("/workflow", StringComparison.OrdinalIgnoreCase))
+    {
+        var service = input["/workflow".Length..].Trim();
+        if (service.Length == 0)
+        {
+            Console.WriteLine("Usage: /workflow <service>, e.g. /workflow orders-api");
+            continue;
+        }
+
+        // Phase 3: the same investigation as /diagnose, but as a workflow. Events stream as each node starts and finishes.
+        var alert = new Alert(service, "manual", $"Manual diagnosis requested for {service}.", time.GetUtcNow());
+        var started = new Dictionary<string, long>();
+        var diagnosis = await InvestigationWorkflow.RunAsync(agent, alert, evt =>
+        {
+            switch (evt)
+            {
+                case ExecutorInvokedEvent invoked:
+                    started[invoked.ExecutorId] = Environment.TickCount64;
+                    Console.WriteLine($"  -> {invoked.ExecutorId} started");
+                    break;
+                case ExecutorCompletedEvent done:
+                    Console.WriteLine($"  <- {done.ExecutorId} done ({Environment.TickCount64 - started.GetValueOrDefault(done.ExecutorId):N0} ms)");
+                    break;
+            }
+        });
+        Console.WriteLine(JsonSerializer.Serialize(diagnosis, json));
         continue;
     }
 

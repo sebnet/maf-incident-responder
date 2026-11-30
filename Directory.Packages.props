@@ -24,7 +24,7 @@
   <ItemGroup Label="Microsoft Agent Framework">
     <PackageVersion Include="Microsoft.Agents.AI" Version="$(MafVersion)" />
     <!-- Uncomment as each phase needs them (see docs/PLAN.md). Some are preview/alpha: check the exact version string on nuget. -->
-    <!-- Phase 3: <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="$(MafVersion)" /> -->
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="$(MafVersion)" />
     <!-- Phase 4: <PackageVersion Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" Version="(preview)" /> -->
     <!-- Phase 4: <PackageVersion Include="Microsoft.Agents.AI.Foundry" Version="(preview)" /> -->
     <!-- Phase 5: <PackageVersion Include="Microsoft.Agents.AI.Harness" Version="$(MafVersion)" /> -->

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Phase 3: the investigation as a workflow (executors and edges). MAF code, like IncidentResponder.Agents. -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IncidentResponder.Core\IncidentResponder.Core.csproj" />
+    <ProjectReference Include="..\IncidentResponder.Agents\IncidentResponder.Agents.csproj" />
+  </ItemGroup>
+
+</Project>

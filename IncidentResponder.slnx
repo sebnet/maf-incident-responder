@@ -24,6 +24,7 @@
     <Project Path="src/Responder/IncidentResponder.Telemetry/IncidentResponder.Telemetry.csproj" />
     <Project Path="src/Responder/IncidentResponder.McpServer/IncidentResponder.McpServer.csproj" />
     <Project Path="src/Responder/IncidentResponder.Agents/IncidentResponder.Agents.csproj" />
+    <Project Path="src/Responder/IncidentResponder.Workflows/IncidentResponder.Workflows.csproj" />
     <Project Path="src/Responder/IncidentResponder.Cli/IncidentResponder.Cli.csproj" />
   </Folder>
   <Folder Name="/evals/">

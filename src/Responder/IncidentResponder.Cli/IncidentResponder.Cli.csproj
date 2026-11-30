@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\IncidentResponder.Agents\IncidentResponder.Agents.csproj" />
     <ProjectReference Include="..\IncidentResponder.Telemetry\IncidentResponder.Telemetry.csproj" />
+    <ProjectReference Include="..\IncidentResponder.Workflows\IncidentResponder.Workflows.csproj" />
   </ItemGroup>
 
   <ItemGroup>
