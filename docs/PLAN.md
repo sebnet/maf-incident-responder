@@ -158,9 +158,16 @@ Samples
 - `02-agents/Agents/Agent_Step01_UsingFunctionToolsWithApprovals` (tool-level approval)
 
 Tasks
-- [ ] Create `IncidentResponder.Workflows`. Start with a 3-executor sequential version (triage → investigate →
+- [x] Create `IncidentResponder.Workflows`. Start with a 3-executor sequential version (triage → investigate →
       diagnose) streaming events to the console.
-- [ ] Triage executor: alert → list of hypotheses (structured output).
+      *(`/workflow <service>` in the CLI. The investigate node wraps the Phase 1 agent, so the output is a typed
+      `Diagnosis`. Run against s01 it found catalog-api / ApplicationError, same as `/diagnose`.)*
+- [x] Triage executor: alert → list of hypotheses (structured output).
+      *(A tool-less agent proposes `Hypothesis(Kind, Service, Statement)`; `TriageValidator` (plain code) drops unknown
+      services and duplicates, caps at 5, and always adds a `Dependencies` hypothesis for what the alerting service
+      calls. Added an `Application` kind to the plan's DB / deploy / dependencies / resources list: without it nothing
+      covers an error in the alerting service's own code. The investigator does not use the hypotheses yet: that is the
+      fan-out task.)*
 - [ ] Fan-out: one investigator per hypothesis (DB, recent deploy, dependencies, resources), each a
       `ChatClientAgent` with a narrow tool set and prompt. Fan-in barrier → aggregator ranks evidence.
       Add timeouts so a stuck investigator doesn't block the barrier.
