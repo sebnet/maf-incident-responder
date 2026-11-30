@@ -157,6 +157,7 @@ using var host = builder.Build();
 await host.StartAsync(); // starts the OpenTelemetry providers (hosted service); StopAsync at the end flushes them
 
 var agent = host.Services.GetRequiredService<AIAgent>();
+var triageAgent = TriageAgent.Create(host.Services.GetRequiredService<IChatClient>(), sensitiveTelemetry); // Phase 3, used by /workflow
 AgentSession session = await agent.CreateSessionAsync();
 
 var time = host.Services.GetRequiredService<TimeProvider>();
@@ -231,7 +232,7 @@ while (true)
         // Phase 3: the same investigation as /diagnose, but as a workflow. Events stream as each node starts and finishes.
         var alert = new Alert(service, "manual", $"Manual diagnosis requested for {service}.", time.GetUtcNow());
         var started = new Dictionary<string, long>();
-        var diagnosis = await InvestigationWorkflow.RunAsync(agent, alert, evt =>
+        var diagnosis = await InvestigationWorkflow.RunAsync(triageAgent, agent, alert, evt =>
         {
             switch (evt)
             {
@@ -241,6 +242,14 @@ while (true)
                     break;
                 case ExecutorCompletedEvent done:
                     Console.WriteLine($"  <- {done.ExecutorId} done ({Environment.TickCount64 - started.GetValueOrDefault(done.ExecutorId):N0} ms)");
+                    if (done.Data is Triage triaged)
+                    {
+                        foreach (var hypothesis in triaged.Hypotheses)
+                        {
+                            Console.WriteLine($"       [{hypothesis.Kind}] {hypothesis.Service}: {hypothesis.Statement}");
+                        }
+                    }
+
                     break;
             }
         });

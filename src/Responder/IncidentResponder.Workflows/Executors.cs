@@ -8,22 +8,21 @@ namespace IncidentResponder.Workflows;
 // Executors are the nodes of the graph. HandleAsync's return value is the message sent along the outgoing edge.
 // See _StartHere/01_Streaming (executors and edges) and Agents/CustomAgentExecutors (an executor that owns an agent).
 
-/// <summary>Alert in, hypotheses out. Deterministic for now: no model.</summary>
-public sealed class TriageExecutor() : Executor<Alert, Triage>(ExecutorId)
+/// <summary>
+/// Alert in, hypotheses out. The model proposes (<see cref="TriageAgent"/>, no tools, structured output) and plain code
+/// cleans (<see cref="TriageValidator"/>). An answer that is not valid JSON fails the node loudly, like the Diagnosis does.
+/// </summary>
+public sealed class TriageExecutor(AIAgent agent) : Executor<Alert, Triage>(ExecutorId)
 {
     public const string ExecutorId = "triage";
 
-    public override ValueTask<Triage> HandleAsync(Alert message, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask<Triage> HandleAsync(Alert message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        // TODO(F3): replace with an LLM triage (structured output) producing several hypotheses.
-        IReadOnlyList<string> hypotheses =
-        [
-            $"The cause is in {message.Service} or in one of the services it depends on.",
-        ];
+        var response = await TriageAgent.ProposeAsync(agent, message, cancellationToken);
 
-        return ValueTask.FromResult(new Triage(message, hypotheses));
+        return new Triage(message, TriageValidator.Clean(message, response.Result.Hypotheses));
     }
 }
 
@@ -41,6 +40,7 @@ public sealed class InvestigateExecutor(AIAgent agent) : Executor<Triage, Invest
 
         // The agent still gets only the alert: the hypotheses are not in the prompt yet. Changing the prompt is a
         // separate commit, so that an eval difference can be attributed (AGENTS.md section 6.7).
+        // TODO(F3): the fan-out task turns each hypothesis into one investigator's work.
         var response = await OnCallAssistant.DiagnoseAsync(agent, message.Alert, cancellationToken);
 
         return new Investigation(
