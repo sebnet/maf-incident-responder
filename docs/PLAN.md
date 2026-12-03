@@ -189,7 +189,18 @@ Tasks
       again (an approval is not blanket permission, and a checkpoint does not make it one). Cover it with one
       deterministic test (`FakeChatClient` + stub telemetry: the mutating tool is never called after drift), not an
       eval fixture; revisit as an eval only if the model misbehaves here. (Suggested by a blog reader.)
+      *(Done, in tests: `RemediationValidator` (the model suggests, code decides), `RemediationGate` (answer, then expiry,
+      then preconditions; unreadable counts as drift), and the tail `propose -> approval port -> gate -> execute`, built only
+      when `RemediationSettings` are given. A proposal expires `ExpiresAt` after it is built (default 10 min); an expired or
+      drifted proposal ends the run and the caller investigates again. Modify changes the action only, from the closed set;
+      the risk text then comes from code. End-to-end tests assert the executor is never called after a rejection, an expiry
+      or a drift. Still open before ticking: the CLI menu in `/workflow` (approve / reject / modify, with the time left), and
+      a real `IRemediationProbe` and `IRemediationExecutor` for the lab, which come with the next task. See
+      `docs/notes/hitl.md`.)*
 - [ ] Remediation tools (lab only): `ClearFault`, `RestartService` — wrapped with tool-level approval too.
+      *(Decide first: `ClearFault` would call `/_ops/runtime`, which responder tools must never do (AGENTS.md §6.5). Check
+      whether restarting a service already clears the fault state; if it does, a restart is the realistic remediation and
+      `ClearFault` may not belong in the lab at all. Also decide which signals the probe reads (`RemediationCatalog`).)*
 - [ ] Verify step: re-check the metric after remediation; loop back if not resolved (bounded).
 - [ ] Checkpoints: persistent checkpoint store; kill the process while waiting for approval; resume without
       re-investigating. Measure tokens saved.
