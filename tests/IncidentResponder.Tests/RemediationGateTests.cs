@@ -18,14 +18,14 @@ public sealed class RemediationGateTests
     // One instance for every test: a record compares its list of preconditions by reference, so two separately built
     // proposals are never equal even when every value is.
     private static readonly RemediationProposal Original = new(
-        RemediationAction.ClearFault,
+        RemediationAction.RestartService,
         "catalog-api",
-        RemediationCatalog.RiskOf(RemediationAction.ClearFault),
-        "The errors come from an active fault in catalog-api.",
-        [new Precondition("fault-active", "catalog-api", "true")],
+        RemediationCatalog.RiskOf(RemediationAction.RestartService),
+        "A restart returns catalog-api to a clean state.",
+        [new Precondition(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true")],
         Proposed + Ttl);
 
-    private static StubRemediationProbe Unchanged() => new StubRemediationProbe().With("fault-active", "catalog-api", "true");
+    private static StubRemediationProbe Unchanged() => new StubRemediationProbe().With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true");
 
     private static FixedTimeProvider After(TimeSpan elapsed) => new(Proposed + elapsed);
 
@@ -58,24 +58,13 @@ public sealed class RemediationGateTests
         Assert.Empty(probe.Reads);
     }
 
-    [Fact]
-    public async Task Modify_swaps_in_the_other_action_with_its_own_risk_and_keeps_target_expiry_and_preconditions()
-    {
-        var result = await Evaluate(new ApprovalDecision(ApprovalChoice.Modify, RemediationAction.RestartService), Unchanged());
-
-        var cleared = Assert.IsType<RemediationProposal>(result.Cleared);
-        Assert.Equal(RemediationAction.RestartService, cleared.Action);
-        Assert.Equal(RemediationCatalog.RiskOf(RemediationAction.RestartService), cleared.Risk); // describes what will run
-        Assert.Contains("from ClearFault to RestartService", cleared.Rationale, StringComparison.Ordinal);
-        Assert.Equal(Original.Target, cleared.Target);
-        Assert.Equal(Original.ExpiresAt, cleared.ExpiresAt); // the clock keeps running from the original proposal
-        Assert.Equal(Original.Preconditions, cleared.Preconditions);
-    }
+    // There is no test that Modify swaps in a different action: with RestartService as the only action there is nothing to
+    // swap to. TODO(F3): add it with the second action (its own risk text, the original target, expiry and preconditions).
 
     [Fact]
     public async Task Modify_to_the_same_action_changes_nothing()
     {
-        var result = await Evaluate(new ApprovalDecision(ApprovalChoice.Modify, RemediationAction.ClearFault), Unchanged());
+        var result = await Evaluate(new ApprovalDecision(ApprovalChoice.Modify, RemediationAction.RestartService), Unchanged());
 
         Assert.Same(Original, result.Cleared);
     }
@@ -140,7 +129,7 @@ public sealed class RemediationGateTests
     public async Task A_precondition_that_changed_inside_the_window_runs_nothing()
     {
         // Someone cleared the fault by hand two minutes after the proposal.
-        var probe = new StubRemediationProbe().With("fault-active", "catalog-api", "false");
+        var probe = new StubRemediationProbe().With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "false");
 
         var result = await Evaluate(Approve, probe);
 
@@ -161,7 +150,7 @@ public sealed class RemediationGateTests
     [Fact]
     public async Task A_probe_that_throws_counts_as_drift_not_as_a_crash()
     {
-        var result = await Evaluate(Approve, new StubRemediationProbe().Failing("fault-active", "catalog-api"));
+        var result = await Evaluate(Approve, new StubRemediationProbe().Failing(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api"));
 
         Assert.Equal(RemediationStatus.Drifted, result.Stopped);
         Assert.Contains("HttpRequestException", result.Detail, StringComparison.Ordinal);

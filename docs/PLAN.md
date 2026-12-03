@@ -193,14 +193,20 @@ Tasks
       then preconditions; unreadable counts as drift), and the tail `propose -> approval port -> gate -> execute`, built only
       when `RemediationSettings` are given. A proposal expires `ExpiresAt` after it is built (default 10 min); an expired or
       drifted proposal ends the run and the caller investigates again. Modify changes the action only, from the closed set;
-      the risk text then comes from code. End-to-end tests assert the executor is never called after a rejection, an expiry
-      or a drift. Still open before ticking: the CLI menu in `/workflow` (approve / reject / modify, with the time left), and
+      the risk text then comes from code (the only action today is `RestartService`, see the next task). End-to-end tests
+      assert the executor is never called after a rejection, an expiry or a drift. Still open before ticking: the CLI menu in `/workflow` (approve / reject / modify, with the time left), and
       a real `IRemediationProbe` and `IRemediationExecutor` for the lab, which come with the next task. See
       `docs/notes/hitl.md`.)*
-- [ ] Remediation tools (lab only): `ClearFault`, `RestartService` — wrapped with tool-level approval too.
-      *(Decide first: `ClearFault` would call `/_ops/runtime`, which responder tools must never do (AGENTS.md §6.5). Check
-      whether restarting a service already clears the fault state; if it does, a restart is the realistic remediation and
-      `ClearFault` may not belong in the lab at all. Also decide which signals the probe reads (`RemediationCatalog`).)*
+- [ ] Remediation tools (lab only): `RestartService` — wrapped with tool-level approval too.
+      *(Decided: there is no `ClearFault`. The injected state lives only in `RuntimeOverrideState` (process memory), so a
+      restart clears it, and the only other way to clear it is `/_ops/runtime`, which responder tools must never call
+      (AGENTS.md §6.5). With one action, Modify has nothing to swap to: the gate keeps its swap code (untested, marked
+      `TODO(F3)`) and the CLI should offer Modify only when more than one action exists. The probe reads a symptom visible
+      in telemetry, never the lab's state: `error-rate-above-5pct` (`true`/`false`, the alert's threshold) through
+      `ITelemetryQuery.QueryMetricAsync`. Still to check before building the executor: how to restart an Aspire resource
+      from code (Aspire's resource commands) and whether the service comes back on its fixed port. Known eval mismatch: in
+      the lab a restart clears s01 too, but s01's message reads like bad data, which a restart would not fix in
+      production, and the remediation prompt tells the model not to restart for that. Record it in the eval notes.)*
 - [ ] Verify step: re-check the metric after remediation; loop back if not resolved (bounded).
 - [ ] Checkpoints: persistent checkpoint store; kill the process while waiting for approval; resume without
       re-investigating. Measure tokens saved.

@@ -13,16 +13,16 @@ public sealed class RemediationValidatorTests
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
     private static readonly FixedTimeProvider Clock = new(Now);
 
-    private static readonly IReadOnlyList<Precondition> Observed = [new("fault-active", "catalog-api", "true")];
+    private static readonly IReadOnlyList<Precondition> Observed = [new(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true")];
 
     private static Diagnosis Diagnose(string service = "catalog-api", RootCauseCategory category = RootCauseCategory.ApplicationError) =>
         new(service, category, "catalog-api fails 60% of its requests", 0.9, [], []);
 
     private static RemediationSuggestion Suggest(
-        RemediationAction? action = RemediationAction.ClearFault,
+        RemediationAction? action = RemediationAction.RestartService,
         string target = "catalog-api",
         string risk = "Requests in flight may fail once.",
-        string rationale = "The errors come from an active fault in catalog-api.") =>
+        string rationale = "A restart returns catalog-api to a clean state.") =>
         new(action, target, risk, rationale);
 
     private static (bool Built, RemediationProposal? Proposal, string Reason) Build(
@@ -39,7 +39,7 @@ public sealed class RemediationValidatorTests
         var (built, proposal, _) = Build(suggestion: Suggest(target: "  Catalog-API ", risk: "  a risk ", rationale: " a rationale "));
 
         Assert.True(built);
-        Assert.Equal(RemediationAction.ClearFault, proposal!.Action);
+        Assert.Equal(RemediationAction.RestartService, proposal!.Action);
         Assert.Equal("catalog-api", proposal.Target); // canonical name, whatever the model wrote
         Assert.Equal("a risk", proposal.Risk);
         Assert.Equal("a rationale", proposal.Rationale);

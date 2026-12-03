@@ -137,7 +137,7 @@ public sealed record ClearedRemediation(Diagnosis Diagnosis, RemediationProposal
 public sealed record RemediationSuggestion(
     [property: Description(
         "The one action you recommend, or null when none of the allowed actions fits the diagnosis. " +
-        "ClearFault: remove an active fault from the service. RestartService: restart the service. " +
+        "RestartService: restart the service. " +
         "Prefer null over a guess: a wrong action on a running service does harm.")]
     RemediationAction? Action,
     [property: Description("The service the action runs against: the service where the root cause is")]

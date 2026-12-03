@@ -22,15 +22,15 @@ public static class RemediationAgent
         {ServiceMap.Describe()}
 
         You receive the final diagnosis. Suggest at most ONE action from this list, or none:
-        - ClearFault: remove an active fault from the service.
-        - RestartService: restart the service.
-        These are the only actions that exist. The suggested actions inside the diagnosis are advice from an earlier step:
+        - RestartService: restart the service. It returns the service to a clean state, so it helps when the service is
+          stuck or degraded, and does not help when the cause persists after a restart (bad data, a bug in the code).
+        This is the only action that exists. The suggested actions inside the diagnosis are advice from an earlier step:
         do not copy them, and never suggest anything that is not in the list above.
 
         Rules:
         - Act only on the service where the root cause is. Never on a service that merely shows the symptoms.
-        - Answer with a null action when the diagnosis is Unknown or its confidence is low, or when neither action
-          addresses the cause (for example bad data that must be repaired). Doing nothing is a normal, good answer:
+        - Answer with a null action when the diagnosis is Unknown or its confidence is low, or when the action does not
+          address the cause (for example bad data that must be repaired). Doing nothing is a normal, good answer:
           a wrong action on a running service does harm.
         - Risk: what could go wrong if the action runs, in one sentence.
         - Rationale: why this action fixes the diagnosed cause, in one or two sentences, citing the evidence.

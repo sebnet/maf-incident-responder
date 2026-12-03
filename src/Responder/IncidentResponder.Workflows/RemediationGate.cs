@@ -46,6 +46,8 @@ public static class RemediationGate
                     return Stop(RemediationStatus.Rejected, $"Modify without an allowed action: nothing runs.{Comment(decision)}");
                 }
 
+                // TODO(F3): this swap is not reachable while RestartService is the only action, so no test covers it. When a
+                // second action exists, test it: the new action's own risk, the original target, expiry and preconditions.
                 if (chosen != proposal.Action)
                 {
                     proposal = proposal with

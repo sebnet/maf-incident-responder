@@ -19,12 +19,12 @@ public sealed class RemediationWorkflowTests
     private static readonly DateTimeOffset Start = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
 
-    private const string ClearFaultJson = """
+    private const string RestartJson = """
         {
-          "action": "ClearFault",
+          "action": "RestartService",
           "target": "catalog-api",
           "risk": "A model-written risk that the gate does not trust.",
-          "rationale": "The errors come from an active fault in catalog-api."
+          "rationale": "A restart returns catalog-api to a clean state."
         }
         """;
 
@@ -38,11 +38,11 @@ public sealed class RemediationWorkflowTests
     {
         public ManualTimeProvider Clock { get; } = new(Start);
 
-        public StubRemediationProbe Probe { get; } = new StubRemediationProbe().With("fault-active", "catalog-api", "true");
+        public StubRemediationProbe Probe { get; } = new StubRemediationProbe().With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true");
 
         public RecordingRemediationExecutor Executor { get; init; } = new();
 
-        public FakeChatClient RemediationModel { get; init; } = new FakeChatClient().EnqueueText(ClearFaultJson);
+        public FakeChatClient RemediationModel { get; init; } = new FakeChatClient().EnqueueText(RestartJson);
 
         public List<RemediationProposal> Proposals { get; } = [];
 
@@ -89,8 +89,8 @@ public sealed class RemediationWorkflowTests
 
         Assert.Equal("catalog-api", result.Diagnosis.RootCauseService);
         Assert.Equal(RemediationStatus.Executed, result.Remediation.Status);
-        Assert.Equal([(RemediationAction.ClearFault, "catalog-api")], scenario.Executor.Calls);
-        Assert.Equal("ClearFault ran on catalog-api.", result.Remediation.Detail);
+        Assert.Equal([(RemediationAction.RestartService, "catalog-api")], scenario.Executor.Calls);
+        Assert.Equal("RestartService ran on catalog-api.", result.Remediation.Detail);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class RemediationWorkflowTests
 
         var proposal = Assert.Single(scenario.Proposals);
         Assert.Equal(Start + Ttl, proposal.ExpiresAt);
-        Assert.Equal([new Precondition("fault-active", "catalog-api", "true")], proposal.Preconditions); // read by code, not written by the model
+        Assert.Equal([new Precondition(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true")], proposal.Preconditions); // read by code, not written by the model
     }
 
     [Fact]
@@ -121,15 +121,14 @@ public sealed class RemediationWorkflowTests
     }
 
     [Fact]
-    public async Task Modify_runs_the_other_action()
+    public async Task A_modify_that_names_no_allowed_action_runs_nothing()
     {
         var scenario = new Scenario();
 
-        var result = await scenario.RunAsync(_ => Task.FromResult(new ApprovalDecision(ApprovalChoice.Modify, RemediationAction.RestartService)));
+        var result = await scenario.RunAsync(_ => Task.FromResult(new ApprovalDecision(ApprovalChoice.Modify, ModifiedAction: null)));
 
-        Assert.Equal(RemediationStatus.Executed, result.Remediation.Status);
-        Assert.Equal([(RemediationAction.RestartService, "catalog-api")], scenario.Executor.Calls);
-        Assert.Equal(RemediationAction.RestartService, result.Remediation.Proposal!.Action);
+        Assert.Equal(RemediationStatus.Rejected, result.Remediation.Status);
+        Assert.Empty(scenario.Executor.Calls);
     }
 
     // ---- nothing runs ----
@@ -170,7 +169,7 @@ public sealed class RemediationWorkflowTests
         var result = await scenario.RunAsync(proposal =>
         {
             scenario.Clock.Advance(TimeSpan.FromMinutes(2));
-            scenario.Probe.With("fault-active", "catalog-api", "false"); // someone cleared it by hand
+            scenario.Probe.With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "false"); // someone cleared it by hand
             return Approve(proposal);
         });
 
@@ -185,7 +184,7 @@ public sealed class RemediationWorkflowTests
 
         var result = await scenario.RunAsync(proposal =>
         {
-            scenario.Probe.Failing("fault-active", "catalog-api");
+            scenario.Probe.Failing(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api");
             return Approve(proposal);
         });
 
@@ -211,7 +210,7 @@ public sealed class RemediationWorkflowTests
     public async Task When_the_signal_cannot_be_read_when_proposing_there_is_no_proposal()
     {
         var scenario = new Scenario();
-        scenario.Probe.Failing("fault-active", "catalog-api");
+        scenario.Probe.Failing(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api");
 
         var result = await scenario.RunAsync(Approve);
 
@@ -236,7 +235,7 @@ public sealed class RemediationWorkflowTests
     [Fact]
     public async Task A_suggestion_for_the_service_that_only_shows_the_symptom_is_refused()
     {
-        var scenario = new Scenario { RemediationModel = new FakeChatClient().EnqueueText(ClearFaultJson.Replace("catalog-api\",", "orders-api\",", StringComparison.Ordinal)) };
+        var scenario = new Scenario { RemediationModel = new FakeChatClient().EnqueueText(RestartJson.Replace("catalog-api\",", "orders-api\",", StringComparison.Ordinal)) };
 
         var result = await scenario.RunAsync(Approve);
 

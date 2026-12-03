@@ -56,9 +56,14 @@ The port's answer carries only the decision, so `propose` stores the proposal in
 - **A fan-in node can send from its finished-hook.** `AggregateExecutor` yields its `Diagnosis` as output and also sends
   it onward; pinned in `FanInBarrierTests`. With no edge leaving the node the message goes nowhere, so the same node
   serves the graph with and without the remediation tail.
-- **Reading from the port's answer is not the same as trusting it.** The human's answer is just another input: a Modify
-  can only name an allowed action, the target can't change, and the risk text after a Modify comes from code
-  (`RemediationCatalog`), so the record describes what ran and not what the model wrote for the original action.
+- **The human's answer is just another input.** A Modify can only name an allowed action, the target can't change, and
+  the risk text after a Modify comes from code (`RemediationCatalog`), so the record describes what ran and not what the
+  model wrote for the original action. With `RestartService` as the only action there is nothing to swap to yet, so that
+  path has no test (marked `TODO(F3)` in `RemediationGate`).
+- **A precondition must be a symptom, not the lab's state.** My first signal was called `fault-active`. A probe can't read
+  that without calling the lab's control endpoint (the answer key), and the name leaks the injection's vocabulary. The
+  signal is now `error-rate-above-5pct`, a thresholded `true`/`false`: a raw rate changes every second and can't be
+  compared as text.
 - **Unreadable is not fine.** If the probe can't read a precondition (null, or it throws), the gate counts it as drift.
 - **A record compares its list by reference.** Two `RemediationProposal`s with identical values are not `Equal` because
   `Preconditions` is an `IReadOnlyList`. The tests share one instance.

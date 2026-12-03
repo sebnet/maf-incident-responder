@@ -78,13 +78,13 @@ public sealed record Diagnosis(
 /// <summary>
 /// What a remediation can do. A closed set on purpose: the model chooses from it and code rejects anything else, and
 /// every member that changes the system needs human approval (AGENTS.md §6.4). Lab only.
+/// There is no "clear the fault" action: the only way to do that is through the lab's control endpoint, which responder
+/// code must never call (AGENTS.md §6.5). A restart is the realistic remediation, and in the lab it also resets the
+/// injected state, which lives in process memory.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RemediationAction>))]
 public enum RemediationAction
 {
-    /// <summary>Remove an active fault from the service.</summary>
-    ClearFault,
-
     /// <summary>Restart the service.</summary>
     RestartService,
 }
@@ -94,7 +94,11 @@ public enum RemediationAction
 /// by deterministic code right before anything changes: an approval is for the situation the human saw, not blanket
 /// permission (see <see cref="RemediationProposal.ExpiresAt"/> for the other half of that rule).
 /// </summary>
-/// <param name="Signal">What is observed, e.g. "fault-active". Which signals exist is decided with the remediation tools.</param>
+/// <param name="Signal">
+/// What is observed, e.g. "error-rate-above-5pct". Always a symptom visible in telemetry, never the lab's own state
+/// (AGENTS.md §6.5), and a stable value such as "true" or "false": a raw rate changes every second and could not be
+/// compared as text.
+/// </param>
 /// <param name="Target">The service the signal is read from.</param>
 /// <param name="Expected">The value seen when the proposal was made. Compared as text with what is observed later.</param>
 public sealed record Precondition(string Signal, string Target, string Expected);
