@@ -126,18 +126,19 @@ public enum ApprovalChoice
     Approve,
     Reject,
 
-    /// <summary>Approve with a different action or target. Goes through the same validation and recheck as the original.</summary>
+    /// <summary>
+    /// Approve a different action from the allowed set, against the same target. Goes through the same expiry and
+    /// precondition checks as the original. Changing the target is not allowed: to disagree with the diagnosis, reject.
+    /// </summary>
     Modify,
 }
 
 /// <summary>The answer that comes back through the approval port. Carries no proposal: the gate reads it from shared state.</summary>
 /// <param name="ModifiedAction">Only for <see cref="ApprovalChoice.Modify"/>: must be one of <see cref="RemediationAction"/>.</param>
-/// <param name="ModifiedTarget">Only for <see cref="ApprovalChoice.Modify"/>.</param>
 /// <param name="Comment">Free text from the human, kept for the incident record.</param>
 public sealed record ApprovalDecision(
     ApprovalChoice Choice,
     RemediationAction? ModifiedAction = null,
-    string? ModifiedTarget = null,
     string? Comment = null);
 
 /// <summary>How the remediation step ended. Only <see cref="Executed"/> means the system was changed.</summary>
