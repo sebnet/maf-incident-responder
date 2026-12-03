@@ -75,5 +75,92 @@ public sealed record Diagnosis(
     IReadOnlyList<Evidence> Evidence,
     IReadOnlyList<string> SuggestedActions);
 
-/// <summary>A proposed remediation that needs human approval (Phase 3, RequestPort).</summary>
-public sealed record RemediationProposal(string Action, string Target, string Risk, string Rationale);
+/// <summary>
+/// What a remediation can do. A closed set on purpose: the model chooses from it and code rejects anything else, and
+/// every member that changes the system needs human approval (AGENTS.md §6.4). Lab only.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RemediationAction>))]
+public enum RemediationAction
+{
+    /// <summary>Remove an active fault from the service.</summary>
+    ClearFault,
+
+    /// <summary>Restart the service.</summary>
+    RestartService,
+}
+
+/// <summary>
+/// One thing that must still be true for a proposal to be safe to run. Captured when the proposal is made and re-read
+/// by deterministic code right before anything changes: an approval is for the situation the human saw, not blanket
+/// permission (see <see cref="RemediationProposal.ExpiresAt"/> for the other half of that rule).
+/// </summary>
+/// <param name="Signal">What is observed, e.g. "fault-active". Which signals exist is decided with the remediation tools.</param>
+/// <param name="Target">The service the signal is read from.</param>
+/// <param name="Expected">The value seen when the proposal was made. Compared as text with what is observed later.</param>
+public sealed record Precondition(string Signal, string Target, string Expected);
+
+/// <summary>
+/// A proposed remediation that needs human approval (Phase 3, RequestPort).
+/// </summary>
+/// <param name="Action">One of the allowed actions.</param>
+/// <param name="Target">The service the action runs against.</param>
+/// <param name="Risk">What could go wrong if it is run, in one sentence.</param>
+/// <param name="Rationale">Why this action, tied to the diagnosis, in one or two sentences.</param>
+/// <param name="Preconditions">What must still hold at execution time. Checked by code, never by the model.</param>
+/// <param name="ExpiresAt">
+/// After this instant the proposal is no longer trusted, however it was approved: the evidence behind it is stale and
+/// the caller starts a new investigation. Set at creation (now + a configured time to live), not when it is shown.
+/// </param>
+public sealed record RemediationProposal(
+    RemediationAction Action,
+    string Target,
+    string Risk,
+    string Rationale,
+    IReadOnlyList<Precondition> Preconditions,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>What the human answers to a proposal.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ApprovalChoice>))]
+public enum ApprovalChoice
+{
+    Approve,
+    Reject,
+
+    /// <summary>Approve with a different action or target. Goes through the same validation and recheck as the original.</summary>
+    Modify,
+}
+
+/// <summary>The answer that comes back through the approval port. Carries no proposal: the gate reads it from shared state.</summary>
+/// <param name="ModifiedAction">Only for <see cref="ApprovalChoice.Modify"/>: must be one of <see cref="RemediationAction"/>.</param>
+/// <param name="ModifiedTarget">Only for <see cref="ApprovalChoice.Modify"/>.</param>
+/// <param name="Comment">Free text from the human, kept for the incident record.</param>
+public sealed record ApprovalDecision(
+    ApprovalChoice Choice,
+    RemediationAction? ModifiedAction = null,
+    string? ModifiedTarget = null,
+    string? Comment = null);
+
+/// <summary>How the remediation step ended. Only <see cref="Executed"/> means the system was changed.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RemediationStatus>))]
+public enum RemediationStatus
+{
+    /// <summary>The diagnosis suggested nothing that is both allowed and safe to propose.</summary>
+    NoActionProposed,
+
+    /// <summary>The human said no.</summary>
+    Rejected,
+
+    /// <summary>The proposal was too old when the answer arrived. Nothing ran; the caller investigates again.</summary>
+    Expired,
+
+    /// <summary>A precondition no longer held when the answer arrived. Nothing ran.</summary>
+    Drifted,
+
+    /// <summary>Approved, rechecked, and the action ran.</summary>
+    Executed,
+}
+
+/// <summary>The output of the remediation step.</summary>
+/// <param name="Proposal">The proposal as it was finally judged (after any modification); null when none was made.</param>
+/// <param name="Detail">One sentence for the incident record: what happened and why.</param>
+public sealed record RemediationOutcome(Diagnosis Diagnosis, RemediationStatus Status, RemediationProposal? Proposal, string Detail);
