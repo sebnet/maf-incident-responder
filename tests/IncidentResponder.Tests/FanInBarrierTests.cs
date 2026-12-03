@@ -48,6 +48,29 @@ public sealed class FanInBarrierTests
             context.YieldOutputAsync(_received.ToArray(), cancellationToken);
     }
 
+    // Like Aggregate, but it SENDS from the finished-hook instead of yielding: the Phase 3 remediation tail hangs off it.
+    [SendsMessage(typeof(string))]
+    private sealed class SendingAggregate() : Executor<string>("aggregate")
+    {
+        private readonly List<string> _received = [];
+
+        public override ValueTask HandleAsync(string message, IWorkflowContext context, CancellationToken cancellationToken = default)
+        {
+            _received.Add(message);
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask OnMessageDeliveryFinishedAsync(IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            context.SendMessageAsync(string.Join("+", _received.Order()), cancellationToken: cancellationToken);
+    }
+
+    [YieldsOutput(typeof(string))]
+    private sealed class Sink() : Executor<string>("sink")
+    {
+        public override ValueTask HandleAsync(string message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            context.YieldOutputAsync($"sink-got:{message}", cancellationToken);
+    }
+
     private static async Task<(IReadOnlyList<string>? Output, string? Failure)> RunAsync(bool secondBranchAnswers)
     {
         var start = new Start();
@@ -84,6 +107,38 @@ public sealed class FanInBarrierTests
         Assert.Null(failure);
         // Compared as a set: the arrival order is arbitrary (it was c, b, a when measured). Aggregators must not depend on it.
         Assert.Equal(["result-from-a", "result-from-b", "result-from-c"], output!.Order());
+    }
+
+    [Fact]
+    public async Task A_message_sent_from_the_finished_hook_reaches_the_next_node()
+    {
+        var start = new Start();
+        var aggregate = new SendingAggregate();
+        var sink = new Sink();
+        Executor[] branches = [new Branch("a", true), new Branch("b", true)];
+        var workflow = new WorkflowBuilder(start)
+            .AddFanOutEdge(start, branches.Select(b => (ExecutorBinding)b))
+            .AddFanInBarrierEdge(branches.Select(b => (ExecutorBinding)b), aggregate)
+            .AddEdge(aggregate, sink)
+            .WithOutputFrom(sink)
+            .Build();
+
+        string? output = null;
+        string? failure = null;
+        await using var run = await InProcessExecution.RunStreamingAsync(workflow, "go", cancellationToken: TestContext.Current.CancellationToken);
+        await foreach (var evt in run.WatchStreamAsync(TestContext.Current.CancellationToken))
+        {
+            output = evt is WorkflowOutputEvent o && o.Is<string>(out var text) ? text : output;
+            failure ??= evt switch
+            {
+                ExecutorFailedEvent f => $"{f.ExecutorId}: {(f.Data as Exception)?.Message ?? f.Data?.ToString()}",
+                WorkflowErrorEvent e => $"workflow error: {e.Exception?.Message}",
+                _ => null,
+            };
+        }
+
+        Assert.Null(failure);
+        Assert.Equal("sink-got:result-from-a+result-from-b", output);
     }
 
     [Fact]
