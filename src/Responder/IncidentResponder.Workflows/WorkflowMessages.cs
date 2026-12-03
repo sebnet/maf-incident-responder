@@ -120,6 +120,17 @@ public sealed record Finding(
     long OutputTokens);
 
 /// <summary>
+/// What waits in the workflow's shared state while a human decides. The approval port's answer carries only the decision,
+/// so the gate reads the diagnosis and the proposal back from here.
+/// </summary>
+public sealed record PendingRemediation(Diagnosis Diagnosis, RemediationProposal Proposal);
+
+/// <summary>What the gate hands to the executor: a proposal that is approved, fresh and whose preconditions still hold.</summary>
+/// <param name="Proposal">As it will run: if a human modified it, this is the modified one.</param>
+/// <param name="GateDetail">What the gate said, for the incident record.</param>
+public sealed record ClearedRemediation(Diagnosis Diagnosis, RemediationProposal Proposal, string GateDetail);
+
+/// <summary>
 /// What the remediation model suggests, before code has a say. No preconditions and no expiry here on purpose: the model
 /// never writes what must still hold at execution time, code does (see <see cref="RemediationValidator"/>).
 /// </summary>

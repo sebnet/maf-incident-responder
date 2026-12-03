@@ -11,12 +11,15 @@ namespace IncidentResponder.Workflows;
 /// <param name="Triage">No tools.</param>
 /// <param name="InvestigatorsByKind">One per <see cref="Investigators.Available"/> kind, each with only its own tools.</param>
 /// <param name="Aggregator">No tools.</param>
-public sealed record InvestigationAgents(AIAgent Triage, IReadOnlyDictionary<InvestigatorKind, AIAgent> InvestigatorsByKind, AIAgent Aggregator)
+/// <param name="Remediation">No tools. Only needed when the workflow is built with a remediation step.</param>
+public sealed record InvestigationAgents(
+    AIAgent Triage, IReadOnlyDictionary<InvestigatorKind, AIAgent> InvestigatorsByKind, AIAgent Aggregator, AIAgent? Remediation = null)
 {
     /// <summary>All agents on one chat client. TODO(F3): a client per node once the evals show where a cheaper model is enough.</summary>
     public static InvestigationAgents Create(IChatClient chatClient, IList<AITool> tools, ToolCallMiddleware toolMiddleware, bool sensitiveTelemetry = false) =>
         new(
             TriageAgent.Create(chatClient, sensitiveTelemetry),
             Investigators.Available.ToDictionary(kind => kind, kind => InvestigatorAgent.Create(chatClient, tools, toolMiddleware, kind, sensitiveTelemetry)),
-            AggregatorAgent.Create(chatClient, sensitiveTelemetry));
+            AggregatorAgent.Create(chatClient, sensitiveTelemetry),
+            RemediationAgent.Create(chatClient, sensitiveTelemetry));
 }

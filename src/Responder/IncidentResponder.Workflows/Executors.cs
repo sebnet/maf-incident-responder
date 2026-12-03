@@ -91,6 +91,7 @@ public sealed class InvestigatorExecutor(InvestigatorKind kind, AIAgent agent, T
 /// (with the original exception), not as an ExecutorFailedEvent of this node.
 /// </summary>
 [YieldsOutput(typeof(Diagnosis))]
+[SendsMessage(typeof(Diagnosis))]
 public sealed class AggregateExecutor(AIAgent agent) : Executor<Finding>(ExecutorId)
 {
     public const string ExecutorId = "aggregate";
@@ -116,7 +117,11 @@ public sealed class AggregateExecutor(AIAgent agent) : Executor<Finding>(Executo
         _findings.Clear();
 
         var response = await AggregatorAgent.SummarizeAsync(agent, findings[0].Alert, findings, cancellationToken);
+
+        // Both: the output is the diagnosis itself (what callers read), the message feeds the remediation step when the
+        // workflow was built with one. With no edge leaving this node the message goes nowhere.
         await context.YieldOutputAsync(response.Result, cancellationToken);
+        await context.SendMessageAsync(response.Result, cancellationToken: cancellationToken);
     }
 }
 

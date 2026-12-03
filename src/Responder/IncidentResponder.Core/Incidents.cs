@@ -159,6 +159,12 @@ public enum RemediationStatus
 
     /// <summary>Approved, rechecked, and the action ran.</summary>
     Executed,
+
+    /// <summary>
+    /// Approved and cleared, but running the action failed. What state the system is in is not known: a person must look.
+    /// Kept apart from <see cref="Executed"/> so a failure is never recorded as a fix.
+    /// </summary>
+    Failed,
 }
 
 /// <summary>The output of the remediation step.</summary>
