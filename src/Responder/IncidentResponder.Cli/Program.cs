@@ -1,5 +1,6 @@
 using System.Text.Json;
 using IncidentResponder.Agents;
+using IncidentResponder.Cli;
 using IncidentResponder.Core;
 using IncidentResponder.Telemetry;
 using IncidentResponder.Workflows;
@@ -134,6 +135,28 @@ if (!string.IsNullOrWhiteSpace(memoryPath))
     }
 }
 
+// Remediation (Phase 3, used by /workflow): off unless Remediation:AppHostPath is set. When on, /workflow ends by proposing
+// a restart of the service the diagnosis blames, and runs it ONLY if the person at the terminal approves. The restart
+// goes through the Aspire CLI against the lab's AppHost, so this only ever touches the lab. Checked here so a wrong
+// setting fails before the first question, not at the moment of an approval.
+var remediationAppHost = builder.Configuration["Remediation:AppHostPath"];
+var remediationMinutes = builder.Configuration.GetValue("Remediation:TimeToLiveMinutes", (int)RemediationValidator.DefaultTimeToLive.TotalMinutes);
+if (!string.IsNullOrWhiteSpace(remediationAppHost))
+{
+    remediationAppHost = Path.GetFullPath(remediationAppHost);
+    if (!File.Exists(remediationAppHost) && !Directory.Exists(remediationAppHost))
+    {
+        Console.Error.WriteLine($"Remediation:AppHostPath does not exist: {remediationAppHost}. Use the lab's AppHost project (src/Lab/IncidentLab.AppHost/IncidentLab.AppHost.csproj) or leave the setting empty to turn remediation off.");
+        return 1;
+    }
+
+    if (remediationMinutes < 1)
+    {
+        Console.Error.WriteLine($"Remediation:TimeToLiveMinutes must be at least 1 (it is {remediationMinutes}).");
+        return 1;
+    }
+}
+
 using var embeddingsLease = embeddings; // null is fine; taken after the blocks so it holds the real generator
 using var runbooksLease = runbooks;
 using var memoryLease = memory;
@@ -167,6 +190,14 @@ var workflowAgents = InvestigationAgents.Create(
 AgentSession session = await agent.CreateSessionAsync();
 
 var time = host.Services.GetRequiredService<TimeProvider>();
+
+RemediationSettings? remediation = string.IsNullOrWhiteSpace(remediationAppHost)
+    ? null
+    : new RemediationSettings(
+        new TelemetryRemediationProbe(host.Services.GetRequiredService<ITelemetryQuery>(), time),
+        new AspireRemediationExecutor(new AspireRemediationOptions(remediationAppHost, [.. ServiceMap.Services]), new ProcessCommandRunner(), time),
+        time,
+        TimeSpan.FromMinutes(remediationMinutes));
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
 
 Console.WriteLine($"{OnCallAssistant.Name} ({model}). Ask e.g. \"what's wrong with orders-api?\". Empty line to exit.");
@@ -179,6 +210,9 @@ Console.WriteLine(runbooks is null
 Console.WriteLine(memory is null
     ? "Memory: off."
     : $"Memory: {memory.Records.Count} confirmed incidents in {memoryPath}.");
+Console.WriteLine(remediation is null
+    ? "Remediation: off."
+    : $"Remediation: /workflow proposes a restart and runs it only if you approve (lab AppHost {remediationAppHost}, valid {remediationMinutes} min).");
 Console.WriteLine("Commands: /new (new chat session), /diagnose <service> (structured diagnosis, always a fresh session),\n          /workflow <service> (the same investigation as a workflow, streaming each step).");
 if (memory is not null)
 {
@@ -239,7 +273,7 @@ while (true)
         var alert = new Alert(service, "manual", $"Manual diagnosis requested for {service}.", time.GetUtcNow());
         var started = new Dictionary<string, long>();
         long investigatorIn = 0, investigatorOut = 0;
-        var diagnosis = await InvestigationWorkflow.RunAsync(workflowAgents, alert, evt =>
+        void PrintEvent(WorkflowEvent evt)
         {
             switch (evt)
             {
@@ -266,9 +300,28 @@ while (true)
 
                     break;
             }
-        });
-        Console.WriteLine(JsonSerializer.Serialize(diagnosis, json));
-        Console.WriteLine($"(investigator tokens: {investigatorIn} in, {investigatorOut} out; triage and aggregate not counted yet)");
+        }
+
+        if (remediation is null)
+        {
+            var diagnosis = await InvestigationWorkflow.RunAsync(workflowAgents, alert, PrintEvent);
+            Console.WriteLine(JsonSerializer.Serialize(diagnosis, json));
+            Console.WriteLine($"(investigator tokens: {investigatorIn} in, {investigatorOut} out; triage and aggregate not counted yet)");
+            Console.WriteLine("(Remediation is off: set Remediation:AppHostPath to let /workflow propose a restart.)");
+            continue;
+        }
+
+        // The workflow stops at the approval port until this answers. Nothing that changes the lab runs before then, and the
+        // gate rechecks the expiry and the preconditions after it.
+        var result = await InvestigationWorkflow.RunWithRemediationAsync(
+            workflowAgents,
+            alert,
+            remediation,
+            (proposal, ct) => ConsoleApproval.AskAsync(proposal, time, Console.In, Console.Out, ct),
+            PrintEvent);
+        Console.WriteLine(JsonSerializer.Serialize(result.Diagnosis, json));
+        Console.WriteLine($"Remediation: {result.Remediation.Status}. {result.Remediation.Detail}");
+        Console.WriteLine($"(investigator tokens: {investigatorIn} in, {investigatorOut} out; triage, aggregate and remediation not counted yet)");
         continue;
     }
 

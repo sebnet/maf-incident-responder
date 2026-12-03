@@ -211,6 +211,15 @@ dotnet run
 dotnet user-secrets set "Foundry:EmbeddingModel" "text-embedding-3-small"
 dotnet user-secrets set "Memory:Path" "C:\path\to\repo\artifacts\memory\incidents.json"
 
+# Remediation (optional, Phase 3): with Remediation:AppHostPath set, /workflow <service> ends by proposing a restart of the
+# service the diagnosis blames, shows it with its risk and how long it stays valid, and runs it ONLY if you type "a". The
+# restart is `aspire resource <service> restart` against the lab's AppHost, followed by a wait for healthy. Anything but "a"
+# rejects. After the answer, expiry and preconditions are checked again; a stale or changed proposal runs nothing. Needs the
+# lab running (`aspire start --non-interactive --apphost src/Lab/IncidentLab.AppHost/IncidentLab.AppHost.csproj`). Stop it
+# with `aspire stop` before building: a running AppHost locks the build output.
+dotnet user-secrets set "Remediation:AppHostPath" "C:\path\to\repo\src\Lab\IncidentLab.AppHost\IncidentLab.AppHost.csproj"
+dotnet user-secrets set "Remediation:TimeToLiveMinutes" "10"   # optional, default 10
+
 # MCP server for OpenCode (opencode.json runs this copy, not `dotnet run`: a running server locks the DLLs in
 # its bin/ and would make every solution build fail). Rebuild it after changing the server or the tools:
 dotnet build src/Responder/IncidentResponder.McpServer -o artifacts/mcp-server   # then restart the MCP server in OpenCode

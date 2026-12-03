@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\Responder\IncidentResponder.McpServer\IncidentResponder.McpServer.csproj" />
     <ProjectReference Include="..\..\src\Lab\IncidentLab.Platform\IncidentLab.Platform.csproj" />
     <ProjectReference Include="..\..\evals\IncidentResponder.Evals\IncidentResponder.Evals.csproj" />
+    <ProjectReference Include="..\..\src\Responder\IncidentResponder.Cli\IncidentResponder.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>
