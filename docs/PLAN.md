@@ -203,8 +203,11 @@ Tasks
       (AGENTS.md §6.5). With one action, Modify has nothing to swap to: the gate keeps its swap code (untested, marked
       `TODO(F3)`) and the CLI should offer Modify only when more than one action exists. The probe reads a symptom visible
       in telemetry, never the lab's state: `error-rate-above-5pct` (`true`/`false`, the alert's threshold) through
-      `ITelemetryQuery.QueryMetricAsync`. Still to check before building the executor: how to restart an Aspire resource
-      from code (Aspire's resource commands) and whether the service comes back on its fixed port. Known eval mismatch: in
+      `ITelemetryQuery.QueryMetricAsync`. Checked by hand against the running lab: `aspire resource catalog-api restart`
+      exists, takes about 7 s, brings the service back on its fixed port (65448) and clears the injected errors.
+      Built and tested with fakes: `TelemetryRemediationProbe` (no data or an unknown signal is "cannot tell", never "fine")
+      and `AspireRemediationExecutor` (closed list of targets, no shell, restart then wait for healthy, failures reported).
+      Not yet run end to end through the C# executor, and not yet wired into the CLI. Known eval mismatch: in
       the lab a restart clears s01 too, but s01's message reads like bad data, which a restart would not fix in
       production, and the remediation prompt tells the model not to restart for that. Record it in the eval notes.)*
 - [ ] Verify step: re-check the metric after remediation; loop back if not resolved (bounded).

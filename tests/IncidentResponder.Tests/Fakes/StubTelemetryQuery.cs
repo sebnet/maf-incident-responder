@@ -11,6 +11,9 @@ public sealed class StubTelemetryQuery : ITelemetryQuery
 
     public LogSummary? Logs { get; set; }
 
+    /// <summary>What a metric query answers. Without it the stub answers "no data": zeros and an empty series.</summary>
+    public Func<MetricQuery, MetricSummary>? MetricResponder { get; set; }
+
     public Task<LogSummary> QueryLogsAsync(LogQuery query, CancellationToken cancellationToken = default)
     {
         LogQueries.Add(query);
@@ -20,7 +23,7 @@ public sealed class StubTelemetryQuery : ITelemetryQuery
     public Task<MetricSummary> QueryMetricAsync(MetricQuery query, CancellationToken cancellationToken = default)
     {
         MetricQueries.Add(query);
-        return Task.FromResult(new MetricSummary(query.Service, query.Metric, query.Window, 0, 0, 0, 0, []));
+        return Task.FromResult(MetricResponder?.Invoke(query) ?? new MetricSummary(query.Service, query.Metric, query.Window, 0, 0, 0, 0, []));
     }
 
     public Task<TraceSummary?> GetTraceAsync(string traceId, CancellationToken cancellationToken = default)

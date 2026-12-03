@@ -22,10 +22,10 @@ public sealed class RemediationGateTests
         "catalog-api",
         RemediationCatalog.RiskOf(RemediationAction.RestartService),
         "A restart returns catalog-api to a clean state.",
-        [new Precondition(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true")],
+        [new Precondition(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "true")],
         Proposed + Ttl);
 
-    private static StubRemediationProbe Unchanged() => new StubRemediationProbe().With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true");
+    private static StubRemediationProbe Unchanged() => new StubRemediationProbe().With(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "true");
 
     private static FixedTimeProvider After(TimeSpan elapsed) => new(Proposed + elapsed);
 
@@ -129,7 +129,7 @@ public sealed class RemediationGateTests
     public async Task A_precondition_that_changed_inside_the_window_runs_nothing()
     {
         // Someone cleared the fault by hand two minutes after the proposal.
-        var probe = new StubRemediationProbe().With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "false");
+        var probe = new StubRemediationProbe().With(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "false");
 
         var result = await Evaluate(Approve, probe);
 
@@ -150,7 +150,7 @@ public sealed class RemediationGateTests
     [Fact]
     public async Task A_probe_that_throws_counts_as_drift_not_as_a_crash()
     {
-        var result = await Evaluate(Approve, new StubRemediationProbe().Failing(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api"));
+        var result = await Evaluate(Approve, new StubRemediationProbe().Failing(RemediationSignals.ErrorRateAbove5Percent, "catalog-api"));
 
         Assert.Equal(RemediationStatus.Drifted, result.Stopped);
         Assert.Contains("HttpRequestException", result.Detail, StringComparison.Ordinal);

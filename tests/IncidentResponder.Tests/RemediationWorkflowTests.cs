@@ -38,7 +38,7 @@ public sealed class RemediationWorkflowTests
     {
         public ManualTimeProvider Clock { get; } = new(Start);
 
-        public StubRemediationProbe Probe { get; } = new StubRemediationProbe().With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true");
+        public StubRemediationProbe Probe { get; } = new StubRemediationProbe().With(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "true");
 
         public RecordingRemediationExecutor Executor { get; init; } = new();
 
@@ -102,7 +102,7 @@ public sealed class RemediationWorkflowTests
 
         var proposal = Assert.Single(scenario.Proposals);
         Assert.Equal(Start + Ttl, proposal.ExpiresAt);
-        Assert.Equal([new Precondition(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true")], proposal.Preconditions); // read by code, not written by the model
+        Assert.Equal([new Precondition(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "true")], proposal.Preconditions); // read by code, not written by the model
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class RemediationWorkflowTests
         var result = await scenario.RunAsync(proposal =>
         {
             scenario.Clock.Advance(TimeSpan.FromMinutes(2));
-            scenario.Probe.With(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "false"); // someone cleared it by hand
+            scenario.Probe.With(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "false"); // someone cleared it by hand
             return Approve(proposal);
         });
 
@@ -184,7 +184,7 @@ public sealed class RemediationWorkflowTests
 
         var result = await scenario.RunAsync(proposal =>
         {
-            scenario.Probe.Failing(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api");
+            scenario.Probe.Failing(RemediationSignals.ErrorRateAbove5Percent, "catalog-api");
             return Approve(proposal);
         });
 
@@ -210,7 +210,7 @@ public sealed class RemediationWorkflowTests
     public async Task When_the_signal_cannot_be_read_when_proposing_there_is_no_proposal()
     {
         var scenario = new Scenario();
-        scenario.Probe.Failing(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api");
+        scenario.Probe.Failing(RemediationSignals.ErrorRateAbove5Percent, "catalog-api");
 
         var result = await scenario.RunAsync(Approve);
 

@@ -13,7 +13,7 @@ public sealed class RemediationValidatorTests
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
     private static readonly FixedTimeProvider Clock = new(Now);
 
-    private static readonly IReadOnlyList<Precondition> Observed = [new(RemediationCatalog.ErrorRateAbove5Percent, "catalog-api", "true")];
+    private static readonly IReadOnlyList<Precondition> Observed = [new(RemediationSignals.ErrorRateAbove5Percent, "catalog-api", "true")];
 
     private static Diagnosis Diagnose(string service = "catalog-api", RootCauseCategory category = RootCauseCategory.ApplicationError) =>
         new(service, category, "catalog-api fails 60% of its requests", 0.9, [], []);
