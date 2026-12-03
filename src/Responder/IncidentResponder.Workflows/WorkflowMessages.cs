@@ -118,3 +118,20 @@ public sealed record Finding(
     IReadOnlyList<Evidence> Evidence,
     long InputTokens,
     long OutputTokens);
+
+/// <summary>
+/// What the remediation model suggests, before code has a say. No preconditions and no expiry here on purpose: the model
+/// never writes what must still hold at execution time, code does (see <see cref="RemediationValidator"/>).
+/// </summary>
+public sealed record RemediationSuggestion(
+    [property: Description(
+        "The one action you recommend, or null when none of the allowed actions fits the diagnosis. " +
+        "ClearFault: remove an active fault from the service. RestartService: restart the service. " +
+        "Prefer null over a guess: a wrong action on a running service does harm.")]
+    RemediationAction? Action,
+    [property: Description("The service the action runs against: the service where the root cause is")]
+    string Target,
+    [property: Description("What could go wrong if the action is run, in one sentence")]
+    string Risk,
+    [property: Description("Why this action fixes the diagnosed cause, in one or two sentences, citing the evidence")]
+    string Rationale);
