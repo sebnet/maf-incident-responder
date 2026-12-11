@@ -4,7 +4,7 @@ Learning **Microsoft Agent Framework (.NET)** by building one system that grows 
 investigates production incidents in a lab app, finds the root cause from logs, metrics and traces, proposes a
 fix, waits for a human to approve it, and writes the postmortem.
 
-> Status: **Phase 0 — lab**. See [`docs/PLAN.md`](docs/PLAN.md).
+> Status: **Phase 3 — Workflow**. See [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Why an incident responder?
 
